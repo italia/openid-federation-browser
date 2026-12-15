@@ -23,12 +23,34 @@ describe("Openid Federation Browser spec", () => {
     cy.saveLocalStorage();
   });
 
-  // The inspection footer sits over the bottom of the sidebar. Cypress'
-  // scrollIntoView leaves a partially visible control there, then refuses
-  // to click its covered center. Centering the element keeps the click
-  // inside the scrollable body.
-  const reveal = ($el: JQuery<HTMLElement>) => {
-    $el[0].scrollIntoView({ block: "center", inline: "nearest" });
+  // The inspection footer is painted over whatever sits at the bottom of the
+  // sidebar. Move the target to the top of each clipping ancestor, instantly,
+  // so the click point is the control itself.
+  const expose = (el: HTMLElement) => {
+    let parent = el.parentElement;
+    while (parent) {
+      const { overflowY } = getComputedStyle(parent);
+      if (
+        (overflowY === "auto" ||
+          overflowY === "scroll" ||
+          overflowY === "hidden") &&
+        parent.scrollHeight > parent.clientHeight + 1
+      ) {
+        const delta =
+          el.getBoundingClientRect().top -
+          parent.getBoundingClientRect().top -
+          12;
+        parent.scrollTo({
+          top: parent.scrollTop + delta,
+          behavior: "instant",
+        });
+      }
+      parent = parent.parentElement;
+    }
+  };
+
+  const prepareClick = ($el: JQuery<HTMLElement>) => {
+    expose($el[0]);
     return $el;
   };
 
@@ -82,7 +104,7 @@ describe("Openid Federation Browser spec", () => {
       .should("have.length", 6);
 
     cy.contains("button", "Immediate subordinates list")
-      .then(reveal)
+      .then(prepareClick)
       .click({ scrollBehavior: false });
     cy.get("#immediate-subordinates-list-collapse").should(
       "have.class",
@@ -116,7 +138,7 @@ describe("Openid Federation Browser spec", () => {
     cy.get('[data-testid="highlight-entities-button"]')
       .first()
       .should("not.be.disabled")
-      .then(reveal)
+      .then(prepareClick)
       .click({ scrollBehavior: false });
 
     cy.get(".accordion-button", { timeout: 10000 }).should(
@@ -126,14 +148,21 @@ describe("Openid Federation Browser spec", () => {
     cy.get(".accordion-button").eq(1).should("contain", "Authority Hints list");
     cy.get(".accordion-button")
       .eq(2)
-      .then(reveal)
+      .then(prepareClick)
       .click({ scrollBehavior: false });
 
     cy.get('[data-testid="entity-configuration-view-header-section"]')
-      .scrollIntoView()
+      .then(($el) => {
+        expose($el[0]);
+        return $el;
+      })
       .should("contain", "Header")
       .and("be.visible");
     cy.get('[data-testid="entity-configuration-view-payload-section"]')
+      .then(($el) => {
+        expose($el[0]);
+        return $el;
+      })
       .should("contain", "Payload")
       .and("be.visible");
     cy.get("#entity-configuration-collapse")
@@ -157,7 +186,7 @@ describe("Openid Federation Browser spec", () => {
     cy.get(".accordion-button")
       .eq(3)
       .should("contain", "Entity Configuration checks")
-      .then(reveal)
+      .then(prepareClick)
       .click({ scrollBehavior: false });
     cy.get('[data-testid="entity-configuration-schema-select"]')
       .should("have.value", "openid-federation-1.0")
@@ -171,7 +200,10 @@ describe("Openid Federation Browser spec", () => {
     cy.get(
       '[data-testid="entity-configuration-checks-schema-validation-table-payload"]',
     )
-      .scrollIntoView()
+      .then(($el) => {
+        expose($el[0]);
+        return $el;
+      })
       .should("contain", "Valid Payload schema");
     cy.get('[data-testid="entity-configuration-schema-select"]').select(
       "oidc-spid-cie",
@@ -192,13 +224,13 @@ describe("Openid Federation Browser spec", () => {
     cy.get(".accordion-button")
       .eq(4)
       .should("contain", "Trust Marks")
-      .then(reveal)
+      .then(prepareClick)
       .click({ scrollBehavior: false });
     cy.get('[data-testid="trust-mark"]').should("have.length.gte", 1);
 
     cy.get('[data-testid="save-button"]')
       .should("contain", "Save view")
-      .then(reveal)
+      .then(prepareClick)
       .click({ scrollBehavior: false });
     cy.get("#save-title-modal-input-value").type("Cypress view");
     cy.get("#save-title-modal.show")

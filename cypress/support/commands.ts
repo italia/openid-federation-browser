@@ -1,5 +1,17 @@
 /// <reference types="cypress" />
 
+export {};
+
+declare global {
+  namespace Cypress {
+    interface Chainable {
+      clearLocalStorageSnapshot(): Chainable<void>;
+      saveLocalStorage(): Chainable<void>;
+      restoreLocalStorage(): Chainable<void>;
+    }
+  }
+}
+
 // Snapshot kept in the spec process. Cypress 16 removed Cypress.env(), which
 // cypress-localstorage-commands still calls, so these three commands replace it.
 let localStorageSnapshot: Record<string, string> = {};
@@ -27,13 +39,3 @@ Cypress.Commands.add("restoreLocalStorage", () => {
     });
   });
 });
-
-declare global {
-  namespace Cypress {
-    interface Chainable {
-      clearLocalStorageSnapshot(): Chainable<void>;
-      saveLocalStorage(): Chainable<void>;
-      restoreLocalStorage(): Chainable<void>;
-    }
-  }
-}
