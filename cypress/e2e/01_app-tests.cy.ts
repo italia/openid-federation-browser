@@ -23,6 +23,15 @@ describe("Openid Federation Browser spec", () => {
     cy.saveLocalStorage();
   });
 
+  // The inspection footer sits over the bottom of the sidebar. Cypress'
+  // scrollIntoView leaves a partially visible control there, then refuses
+  // to click its covered center. Centering the element keeps the click
+  // inside the scrollable body.
+  const reveal = ($el: JQuery<HTMLElement>) => {
+    $el[0].scrollIntoView({ block: "center", inline: "nearest" });
+    return $el;
+  };
+
   const visitHome = () => {
     installFederationIntercept(fixtures);
     cy.visit("/", {
@@ -73,7 +82,7 @@ describe("Openid Federation Browser spec", () => {
       .should("have.length", 6);
 
     cy.contains("button", "Immediate subordinates list")
-      .scrollIntoView()
+      .then(reveal)
       .click({ scrollBehavior: false });
     cy.get("#immediate-subordinates-list-collapse").should(
       "have.class",
@@ -107,7 +116,7 @@ describe("Openid Federation Browser spec", () => {
     cy.get('[data-testid="highlight-entities-button"]')
       .first()
       .should("not.be.disabled")
-      .scrollIntoView()
+      .then(reveal)
       .click({ scrollBehavior: false });
 
     cy.get(".accordion-button", { timeout: 10000 }).should(
@@ -117,7 +126,7 @@ describe("Openid Federation Browser spec", () => {
     cy.get(".accordion-button").eq(1).should("contain", "Authority Hints list");
     cy.get(".accordion-button")
       .eq(2)
-      .scrollIntoView()
+      .then(reveal)
       .click({ scrollBehavior: false });
 
     cy.get('[data-testid="entity-configuration-view-header-section"]')
@@ -148,7 +157,7 @@ describe("Openid Federation Browser spec", () => {
     cy.get(".accordion-button")
       .eq(3)
       .should("contain", "Entity Configuration checks")
-      .scrollIntoView()
+      .then(reveal)
       .click({ scrollBehavior: false });
     cy.get('[data-testid="entity-configuration-schema-select"]')
       .should("have.value", "openid-federation-1.0")
@@ -183,13 +192,13 @@ describe("Openid Federation Browser spec", () => {
     cy.get(".accordion-button")
       .eq(4)
       .should("contain", "Trust Marks")
-      .scrollIntoView()
+      .then(reveal)
       .click({ scrollBehavior: false });
     cy.get('[data-testid="trust-mark"]').should("have.length.gte", 1);
 
     cy.get('[data-testid="save-button"]')
       .should("contain", "Save view")
-      .scrollIntoView()
+      .then(reveal)
       .click({ scrollBehavior: false });
     cy.get("#save-title-modal-input-value").type("Cypress view");
     cy.get("#save-title-modal.show")

@@ -21,7 +21,7 @@ After the initialization the page will be available to http://localhost:5173
 
 ## Run with Docker
 
-Each published GitHub release builds the image and pushes it to GitHub Container Registry. For this repository the image is `ghcr.io/italia/openid-federation-browser`. A stable release is tagged with the version (`0.17.0`), the major.minor (`0.17`), the git tag, and `latest`. A pre-release gets the version tags but does not move `latest`.
+Each published GitHub release builds the image and pushes it to GitHub Container Registry. For this repository the image is `ghcr.io/italia/openid-federation-browser`. A stable release is tagged with the version (`0.18.0`), the major.minor (`0.18`), the git tag, and `latest`. A pre-release gets the version tags but does not move `latest`.
 
 ```bash
 docker pull ghcr.io/italia/openid-federation-browser:latest
