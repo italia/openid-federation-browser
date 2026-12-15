@@ -109,7 +109,7 @@ describe("Openid Federation Browser spec", () => {
       5,
     );
     cy.get("#add-all-entities-button")
-      .should("contain", "Add all these 5 in page")
+      .should("contain", "Add these 5")
       .then(($btn) => {
         $btn[0].click();
       });
@@ -125,7 +125,7 @@ describe("Openid Federation Browser spec", () => {
 
     cy.get("#add-all-entities-button", { timeout: 15000 }).should(
       "contain",
-      "Add all these 0 in page",
+      "Add these 0",
     );
     cy.get('[data-testid="add-remove-entities-button"]').should(
       "have.length",

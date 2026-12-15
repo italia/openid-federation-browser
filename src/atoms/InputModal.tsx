@@ -1,4 +1,5 @@
 import React from "react";
+import { createPortal } from "react-dom";
 import { FormattedMessage } from "react-intl";
 import { useState, useRef } from "react";
 import { handleCollapseVisibility } from "../lib/utils";
@@ -47,7 +48,7 @@ export const InputModalAtom = ({
     hideModalFromRef(inputRef);
   };
 
-  return (
+  return createPortal(
     <div
       className="modal"
       tabIndex={-1}
@@ -121,6 +122,7 @@ export const InputModalAtom = ({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };

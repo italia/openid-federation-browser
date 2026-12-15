@@ -1,10 +1,4 @@
-import React, {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useIntl, FormattedMessage } from "react-intl";
 import { GraphEdge, GraphNode } from "../lib/graph-data/types";
@@ -83,20 +77,6 @@ export const ContextSideBar = () => {
   useEffect(() => {
     if (!sidebarVisible && detached) setDetached(false);
   }, [sidebarVisible, detached]);
-
-  useLayoutEffect(() => {
-    const host = document.getElementById("content-body");
-    if (!host) return;
-    if (!sidebarVisible) {
-      host.style.removeProperty("--controls-shift");
-      return;
-    }
-    const inspectionDock = document.querySelector<HTMLElement>(
-      "[data-inspection-dock]",
-    );
-    const shift = inspectionDock ? inspectionDock.offsetWidth : 0;
-    host.style.setProperty("--controls-shift", `${shift + 12}px`);
-  }, [sidebarVisible, width, popped, dragging]);
 
   useEffect(() => {
     return () => {
