@@ -32,7 +32,9 @@ jobs:
           start: npm start
           browser: electron
         env:
-          ELECTRON_EXTRA_LAUNCH_ARGS: --disable-gpu
+          # A software GL context. --disable-gpu makes reagraph throw
+          # "Error creating WebGL context" before the graph can mount.
+          ELECTRON_EXTRA_LAUNCH_ARGS: --use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader
       - name: Upload screenshots
         uses: actions/upload-artifact@v4
         if: failure()
