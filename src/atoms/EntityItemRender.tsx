@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useContext } from "react";
 import { useIntl } from "react-intl";
 import { Button } from "./Button";
 import { truncateMiddle } from "../lib/utils";
@@ -17,18 +17,42 @@ export interface EntityItemsRendererProps {
   onEdgeAdd: (node: string) => void;
 }
 
-export const EntityItemsRenderer = ({
-  isInDiscoveryQueue,
-  onNodesRemove,
-  addEntities,
-  addFilteredEntities,
-  removeAllEntities,
-  isFailed,
-  isDiscovered,
-  onSelection,
-  isDisconnected,
-  onEdgeAdd,
-}: EntityItemsRendererProps): React.ComponentType<{ items: string[] }> => {
+const EntityListActionsContext =
+  React.createContext<EntityItemsRendererProps | null>(null);
+
+// One component type for every list. A new type on each parent render makes
+// React throw the rows away, and Cypress then clicks a button that is gone.
+export const EntityListActions = ({
+  children,
+  ...actions
+}: EntityItemsRendererProps & { children: React.ReactNode }) => (
+  <EntityListActionsContext.Provider value={actions}>
+    {children}
+  </EntityListActionsContext.Provider>
+);
+
+export const EntityItemsView = ({ items }: { items: string[] }) => {
+  const actions = useContext(EntityListActionsContext);
+  const intl = useIntl();
+  if (!actions) {
+    throw new Error(
+      "EntityItemsView must be rendered inside EntityListActions",
+    );
+  }
+
+  const {
+    isInDiscoveryQueue,
+    onNodesRemove,
+    addEntities,
+    addFilteredEntities,
+    removeAllEntities,
+    isFailed,
+    isDiscovered,
+    onSelection,
+    isDisconnected,
+    onEdgeAdd,
+  } = actions;
+
   const getButtonColor = (dep: string) => {
     if (isFailed(dep)) return "btn-secondary";
 
@@ -62,112 +86,107 @@ export const EntityItemsRenderer = ({
     return () => addEntities(dep);
   };
 
-  const Renderer = ({ items }: { items: string[] }) => {
-    const intl = useIntl();
-    const notDiscoverdNumber = items.filter((i) => !isDiscovered(i)).length;
-    const discoveryLabel = intl.formatMessage({ id: "discovery" });
-    const highlightLabel = intl.formatMessage({ id: "highlight" });
-    const removeLabel = intl.formatMessage({ id: "remove" });
+  const notDiscoverdNumber = items.filter((i) => !isDiscovered(i)).length;
+  const discoveryLabel = intl.formatMessage({ id: "discovery" });
+  const highlightLabel = intl.formatMessage({ id: "highlight" });
+  const removeLabel = intl.formatMessage({ id: "remove" });
 
-    return (
-      <>
-        <ul style={{ listStyleType: "none", paddingLeft: "0.8rem" }}>
-          {items &&
-            items.map((dep) => (
-              <li
-                key={dep}
-                className="it-list-item pt-2"
-                data-testid="entity-item"
-                style={{ width: "auto", height: "auto" }}
-              >
-                <div className="row justify-content-md-start">
-                  <div className="col-md-auto">
-                    {isInDiscoveryQueue(dep) ? (
-                      <div className="progress-spinner progress-spinner-double size-sm progress-spinner-active">
-                        <span className="visually-hidden">
-                          {intl.formatMessage({ id: "loading" })}
-                        </span>
-                      </div>
-                    ) : (
-                      <Button
-                        test_id="add-remove-entities-button"
-                        action={getButtonAction(dep)}
-                        iconID={getButtonIcon(dep)}
-                        btnClassName={`btn-sm py-0 px-1 ${getButtonColor(dep)}`}
-                        title={removeLabel}
-                        ariaLabel={removeLabel}
-                        disabled={isFailed(dep)}
-                      />
-                    )}
-                  </div>
-                  <div className="col-md-auto">
+  return (
+    <>
+      <ul style={{ listStyleType: "none", paddingLeft: "0.8rem" }}>
+        {items &&
+          items.map((dep) => (
+            <li
+              key={dep}
+              className="it-list-item pt-2"
+              data-testid="entity-item"
+              style={{ width: "auto", height: "auto" }}
+            >
+              <div className="row justify-content-md-start">
+                <div className="col-md-auto">
+                  {isInDiscoveryQueue(dep) ? (
+                    <div className="progress-spinner progress-spinner-double size-sm progress-spinner-active">
+                      <span className="visually-hidden">
+                        {intl.formatMessage({ id: "loading" })}
+                      </span>
+                    </div>
+                  ) : (
                     <Button
-                      test_id="highlight-entities-button"
-                      action={() => onSelection(dep)}
-                      iconID="#it-pin"
-                      btnClassName="btn-sm py-0 px-1 btn-primary"
-                      title={highlightLabel}
-                      ariaLabel={highlightLabel}
-                      disabled={!isDiscovered(dep)}
+                      test_id="add-remove-entities-button"
+                      action={getButtonAction(dep)}
+                      iconID={getButtonIcon(dep)}
+                      btnClassName={`btn-sm py-0 px-1 ${getButtonColor(dep)}`}
+                      title={removeLabel}
+                      ariaLabel={removeLabel}
+                      disabled={isFailed(dep)}
                     />
-                  </div>
-                  <div className="col-md-auto">
-                    <span
-                      className={style.contextAccordinText}
-                      style={{ whiteSpace: "nowrap" }}
-                    >
-                      {truncateMiddle(dep, 42)}
-                    </span>
-                  </div>
+                  )}
                 </div>
-              </li>
-            ))}
-        </ul>
-        <div className="container justify-content-md-between">
-          <div className="row">
-            <div className="col-md-auto">
-              <Button
-                id="add-all-entities-button"
-                action={() => addEntities(items)}
-                iconID="#it-plus"
-                btnClassName="btn-sm py-0 px-1 btn-primary"
-                title={discoveryLabel}
-                ariaLabel={discoveryLabel}
-                text={intl.formatMessage(
-                  { id: "add_all_in_page" },
-                  { count: notDiscoverdNumber },
-                )}
-                disabled={notDiscoverdNumber === 0}
-              />
-            </div>
-            <div className="col-md-auto">
-              <Button
-                id="remove-all-entities-button"
-                action={removeAllEntities}
-                iconID="#it-restore"
-                btnClassName="btn-sm py-0 px-1 btn-danger"
-                title={discoveryLabel}
-                ariaLabel={discoveryLabel}
-                text={intl.formatMessage({ id: "remove_all" })}
-              />
-            </div>
-            <div className="col-md-auto">
-              <Button
-                id="add-filtered-entities-button"
-                action={addFilteredEntities}
-                iconID="#it-plus-circle"
-                btnClassName="btn-sm py-0 px-1 btn-outline-primary"
-                iconClassName="icon-xs icon-primary"
-                title={discoveryLabel}
-                ariaLabel={discoveryLabel}
-                text={intl.formatMessage({ id: "add_all_filtered" })}
-              />
-            </div>
+                <div className="col-md-auto">
+                  <Button
+                    test_id="highlight-entities-button"
+                    action={() => onSelection(dep)}
+                    iconID="#it-pin"
+                    btnClassName="btn-sm py-0 px-1 btn-primary"
+                    title={highlightLabel}
+                    ariaLabel={highlightLabel}
+                    disabled={!isDiscovered(dep)}
+                  />
+                </div>
+                <div className="col-md-auto">
+                  <span
+                    className={style.contextAccordinText}
+                    style={{ whiteSpace: "nowrap" }}
+                  >
+                    {truncateMiddle(dep, 42)}
+                  </span>
+                </div>
+              </div>
+            </li>
+          ))}
+      </ul>
+      <div className="container justify-content-md-between">
+        <div className="row">
+          <div className="col-md-auto">
+            <Button
+              id="add-all-entities-button"
+              action={() => addEntities(items)}
+              iconID="#it-plus"
+              btnClassName="btn-sm py-0 px-1 btn-primary"
+              title={discoveryLabel}
+              ariaLabel={discoveryLabel}
+              text={intl.formatMessage(
+                { id: "add_all_in_page" },
+                { count: notDiscoverdNumber },
+              )}
+              disabled={notDiscoverdNumber === 0}
+            />
+          </div>
+          <div className="col-md-auto">
+            <Button
+              id="remove-all-entities-button"
+              action={removeAllEntities}
+              iconID="#it-restore"
+              btnClassName="btn-sm py-0 px-1 btn-danger"
+              title={discoveryLabel}
+              ariaLabel={discoveryLabel}
+              text={intl.formatMessage({ id: "remove_all" })}
+            />
+          </div>
+          <div className="col-md-auto">
+            <Button
+              id="add-filtered-entities-button"
+              action={addFilteredEntities}
+              iconID="#it-plus-circle"
+              btnClassName="btn-sm py-0 px-1 btn-outline-primary"
+              iconClassName="icon-xs icon-primary"
+              title={discoveryLabel}
+              ariaLabel={discoveryLabel}
+              text={intl.formatMessage({ id: "add_all_filtered" })}
+            />
           </div>
         </div>
-      </>
-    );
-  };
-
-  return Renderer;
+      </div>
+    </>
+  );
 };
