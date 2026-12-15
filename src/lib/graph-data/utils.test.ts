@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { EntityType, NodeInfo } from "../openid-federation/types";
 import { Graph, GraphNode } from "./types";
-import { genNode, linkDiscovery, removeSubGraph, updateGraph } from "./utils";
+import {
+  genEdge,
+  genNode,
+  linkDiscovery,
+  NEUTRAL_EDGE_FILL,
+  INVALID_EDGE_FILL,
+  removeSubGraph,
+  updateGraph,
+} from "./utils";
 
 const node = (id: string): GraphNode =>
   ({
@@ -54,6 +62,25 @@ const info = (id: string): NodeInfo =>
   }) as unknown as NodeInfo;
 
 const slim = (id: string): GraphNode => ({ id, label: id }) as GraphNode;
+
+describe("statement colour", () => {
+  const parent = info("https://anchor.example");
+  const child = info("https://leaf.example");
+
+  it("keeps a missing statement neutral", () => {
+    expect(genEdge(parent, child).fill).toBe(NEUTRAL_EDGE_FILL);
+  });
+
+  it("marks a downloaded statement that failed validation", () => {
+    child.ec.subordinates[parent.ec.entity] = {
+      jwt: "stmt",
+      valid: false,
+      header: { alg: "ES256", kid: "k", typ: "entity-statement+jwt" },
+      payload: { iss: parent.ec.entity, sub: child.ec.entity },
+    } as unknown as (typeof child.ec.subordinates)[string];
+    expect(genEdge(parent, child).fill).toBe(INVALID_EDGE_FILL);
+  });
+});
 
 describe("updateGraph", () => {
   it("does not add a second node when the id differs only by a trailing slash", () => {

@@ -8,6 +8,7 @@ import {
   discoverNode,
   discoverNodes,
   evaluateTrustChain,
+  fetchEdgeStatement,
   importView,
   isAbortError,
   trustMarkIdentifier,
@@ -162,22 +163,39 @@ describe("discoverNode entity matching", () => {
     return graph;
   };
 
-  it("does not fetch a subordinate statement for a prefix lookalike", async () => {
-    await mockChild(["https://anchor.example.evil"]);
+  it("does not fetch subordinate statements while discovering an entity", async () => {
+    await mockChild(["https://anchor.example/", "https://anchor.example.evil"]);
     await discoverNode(childEntity, anchorGraph());
 
     const urls = vi.mocked(axios.get).mock.calls.map((call) => String(call[0]));
     expect(urls.some((url) => url.includes("/fetch"))).toBe(false);
   });
+});
 
-  it("fetches a subordinate statement when the authority hint matches ignoring a trailing slash", async () => {
-    await mockChild(["https://anchor.example/"]);
-    await discoverNode(childEntity, anchorGraph());
+describe("fetchEdgeStatement", () => {
+  beforeEach(() => {
+    vi.mocked(axios.get).mockReset();
+  });
+
+  it("requests the parent fetch endpoint for the child", async () => {
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    vi.mocked(axios.get).mockResolvedValue({ data: "not-a-jwt" });
+    const parent = node("https://anchor.example", EntityType.Anchor);
+    parent.info.ec.payload.metadata = {
+      federation_entity: {
+        federation_fetch_endpoint: "https://anchor.example/fetch",
+      },
+    } as GraphNode["info"]["ec"]["payload"]["metadata"];
+
+    await fetchEdgeStatement(parent.info, "https://leaf.example/");
 
     const urls = vi.mocked(axios.get).mock.calls.map((call) => String(call[0]));
-    expect(
-      urls.some((url) => url.startsWith("https://anchor.example/fetch?sub=")),
-    ).toBe(true);
+    expect(urls).toEqual([
+      "https://anchor.example/fetch?sub=https://leaf.example/",
+    ]);
+    consoleError.mockRestore();
   });
 });
 

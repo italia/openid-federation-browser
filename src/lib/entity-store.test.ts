@@ -42,4 +42,10 @@ describe("EntityStore primary memory", () => {
     expect(await store.get("https://open.example")).toBeDefined();
     expect(await store.get("https://idle.example")).toBeUndefined();
   });
+
+  it("does not read storage when nothing is selected", async () => {
+    const store = new EntityStore();
+    const graph = { nodes: [node("https://a.example")], edges: [] };
+    expect(await store.hydrate(graph, [])).toBe(graph);
+  });
 });

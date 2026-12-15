@@ -8,6 +8,16 @@ export interface DiscoveryTarget {
 export const PENDING_ADDITION_KEY = "pendingAddition";
 export const TRUST_ANCHOR_URL_KEY = "trustAnchorUrl";
 export const CURRENT_SESSION_KEY = "currentSession";
+
+/** sessionStorage value when the graph topology lives in IndexedDB. */
+export const SESSION_INDEX_REF = { kind: "index-ref" } as const;
+
+export const isSessionIndexRef = (
+  value: unknown,
+): value is typeof SESSION_INDEX_REF =>
+  typeof value === "object" &&
+  value !== null &&
+  (value as { kind?: unknown }).kind === "index-ref";
 const CURRENT_SESSION_NAME_KEY = "currentSessionName";
 
 const emit = (type: string) => {

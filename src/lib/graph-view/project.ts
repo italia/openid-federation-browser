@@ -1,6 +1,6 @@
 import { GraphEdge, GraphNode } from "../graph-data/types";
 import { EntityType } from "../openid-federation/types";
-import { cleanEntityID, sameEntity } from "../utils";
+import { cleanEntityID } from "../utils";
 import { defaultNodeIcon } from "./defaultIcon";
 import { ViewEdge, ViewNode } from "./types";
 
@@ -20,14 +20,30 @@ export const nodeIcon = (node: GraphNode): string | undefined =>
   node.info?.ec?.payload?.metadata?.federation_entity?.logo_uri ||
   undefined;
 
-const childrenOf = (edges: GraphEdge[], id: string): string[] =>
-  edges
-    .filter((edge) => sameEntity(edge.source, id))
-    .map((edge) => edge.target);
+interface GraphLookups {
+  byId: Map<string, GraphNode>;
+  children: Map<string, string[]>;
+}
 
-export const collapsedParentIds = (
+const indexGraph = (nodes: GraphNode[], edges: GraphEdge[]): GraphLookups => {
+  const byId = new Map<string, GraphNode>();
+  for (const node of nodes) byId.set(cleanEntityID(node.id), node);
+  const children = new Map<string, string[]>();
+  for (const edge of edges) {
+    const key = cleanEntityID(edge.source);
+    const list = children.get(key);
+    if (list) list.push(edge.target);
+    else children.set(key, [edge.target]);
+  }
+  return { byId, children };
+};
+
+const childIds = (lookups: GraphLookups, id: string): readonly string[] =>
+  lookups.children.get(cleanEntityID(id)) ?? [];
+
+const collapsedFrom = (
   nodes: GraphNode[],
-  edges: GraphEdge[],
+  lookups: GraphLookups,
   expanded: readonly string[],
 ): Set<string> => {
   if (nodes.length < COLLAPSE_AT) return new Set();
@@ -36,12 +52,34 @@ export const collapsedParentIds = (
   for (const node of nodes) {
     const type = nodeEntityType(node);
     if (!type || !PARENT_TYPES.has(type)) continue;
-    if (childrenOf(edges, node.id).length === 0) continue;
-    if (open.has(cleanEntityID(node.id))) continue;
-    parents.add(cleanEntityID(node.id));
+    if (childIds(lookups, node.id).length === 0) continue;
+    const key = cleanEntityID(node.id);
+    if (open.has(key)) continue;
+    parents.add(key);
   }
   return parents;
 };
+
+const isParentType = (node: GraphNode | undefined): boolean => {
+  const type = node ? nodeEntityType(node) : undefined;
+  return Boolean(type && PARENT_TYPES.has(type));
+};
+
+/** A parent that hides at least one direct entity which is not itself a parent. */
+const clusterParent = (lookups: GraphLookups, id: string): boolean => {
+  const node = lookups.byId.get(cleanEntityID(id));
+  if (!isParentType(node)) return false;
+  return childIds(lookups, id).some((childId) => {
+    const child = lookups.byId.get(cleanEntityID(childId));
+    return Boolean(child) && !isParentType(child);
+  });
+};
+
+export const collapsedParentIds = (
+  nodes: GraphNode[],
+  edges: GraphEdge[],
+  expanded: readonly string[],
+): Set<string> => collapsedFrom(nodes, indexGraph(nodes, edges), expanded);
 
 export const hasCollapsedChildren = (
   nodes: GraphNode[],
@@ -57,38 +95,32 @@ export const isClusterParent = (
   id: string,
 ): boolean => {
   if (nodes.length < COLLAPSE_AT) return false;
-  const node = nodes.find((item) => sameEntity(item.id, id));
-  if (!node) return false;
-  const type = nodeEntityType(node);
-  if (!type || !PARENT_TYPES.has(type)) return false;
-  return childrenOf(edges, node.id).some((childId) => {
-    const child = nodes.find((item) => sameEntity(item.id, childId));
-    if (!child) return false;
-    const childType = nodeEntityType(child);
-    return !childType || !PARENT_TYPES.has(childType);
-  });
+  return clusterParent(indexGraph(nodes, edges), id);
 };
 
 export const clusteringActive = (
   nodes: GraphNode[],
   edges: GraphEdge[],
-): boolean => nodes.some((node) => isClusterParent(nodes, edges, node.id));
+): boolean => {
+  if (nodes.length < COLLAPSE_AT) return false;
+  const lookups = indexGraph(nodes, edges);
+  return nodes.some((node) => clusterParent(lookups, node.id));
+};
 
 export const projectVisible = (
   nodes: GraphNode[],
   edges: GraphEdge[],
   options: { expanded: readonly string[]; logos: boolean; showLabels: boolean },
 ): { nodes: ViewNode[]; edges: ViewEdge[] } => {
-  const collapsed = collapsedParentIds(nodes, edges, options.expanded);
+  const lookups = indexGraph(nodes, edges);
+  const collapsed = collapsedFrom(nodes, lookups, options.expanded);
   const hidden = new Set<string>();
 
   if (collapsed.size > 0) {
     for (const edge of edges) {
       if (!collapsed.has(cleanEntityID(edge.source))) continue;
-      const target = nodes.find((node) => sameEntity(node.id, edge.target));
-      if (!target) continue;
-      const targetType = nodeEntityType(target);
-      if (targetType && PARENT_TYPES.has(targetType)) continue;
+      const target = lookups.byId.get(cleanEntityID(edge.target));
+      if (!target || isParentType(target)) continue;
       hidden.add(cleanEntityID(edge.target));
     }
   }
@@ -96,7 +128,7 @@ export const projectVisible = (
   const visibleNodes: ViewNode[] = [];
   for (const node of nodes) {
     if (hidden.has(cleanEntityID(node.id))) continue;
-    const hiddenChildren = childrenOf(edges, node.id).filter((child) =>
+    const hiddenChildren = childIds(lookups, node.id).filter((child) =>
       hidden.has(cleanEntityID(child)),
     ).length;
     const icon = nodeIcon(node);

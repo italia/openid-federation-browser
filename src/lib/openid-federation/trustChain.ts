@@ -19,7 +19,7 @@ import {
 import { cleanEntityID, sameEntity } from "../utils";
 import { entityStore } from "../entity-store";
 import { Graph, GraphEdge, GraphNode } from "../graph-data/types";
-import { genEdge, updateGraph } from "../graph-data/utils";
+import { fromNodeInfo, genEdge, updateGraph } from "../graph-data/utils";
 import { setEntityType } from "./utils";
 import { checkViewValidity } from "./utils";
 import {
@@ -145,12 +145,21 @@ const getEntityConfigurations = async (
   return ec;
 };
 
-const attachedInfo = async (node: GraphNode): Promise<NodeInfo | undefined> => {
-  if (node.info?.ec) return node.info;
-  const stored = await entityStore.get(node.id);
-  if (!stored?.ec) return undefined;
-  node.info = stored;
-  return stored;
+export const fetchEdgeStatement = async (
+  parent: NodeInfo,
+  childId: string,
+  signal?: AbortSignal,
+): Promise<SubordianteStatement | undefined> => {
+  const endpoint =
+    parent.ec.payload?.metadata?.federation_entity?.federation_fetch_endpoint;
+  if (!endpoint) return undefined;
+  try {
+    return await getSubordinateStatement(endpoint, childId, parent.ec, signal);
+  } catch (error) {
+    if (isAbortError(error)) throw error;
+    console.error(error);
+    return undefined;
+  }
 };
 
 export const discoverNode = async (
@@ -189,81 +198,7 @@ export const discoverNode = async (
 
   setEntityType(currentNode);
 
-  const authority_hints = currentNode.ec.payload.authority_hints;
-
-  if (authority_hints) {
-    const existentParents = graph.nodes.filter((node) =>
-      authority_hints.some((ah) => sameEntity(ah, node.id)),
-    );
-
-    await Promise.all(
-      existentParents.map(async (parent) => {
-        const info = await attachedInfo(parent);
-        const federationFetchEndpoint =
-          info?.ec.payload?.metadata?.federation_entity
-            ?.federation_fetch_endpoint;
-
-        if (info && federationFetchEndpoint) {
-          try {
-            const subordinateStatements = await getSubordinateStatement(
-              federationFetchEndpoint,
-              currenECUrl,
-              info.ec,
-              signal,
-            );
-
-            currentNode.ec.subordinates[info.ec.entity] = subordinateStatements;
-          } catch (e) {
-            if (isAbortError(e)) throw e;
-            console.error(e);
-          }
-        }
-      }),
-    );
-  }
-
-  if (currentNode.immDependants.length > 0) {
-    const existentChildren = graph.nodes.filter((node) =>
-      currentNode.immDependants.some((dep) => sameEntity(dep, node.id)),
-    );
-
-    const federationFetchEndpoint =
-      currentNode.ec.payload?.metadata?.federation_entity
-        ?.federation_fetch_endpoint;
-
-    await Promise.all(
-      existentChildren.map(async (child) => {
-        if (!federationFetchEndpoint) return;
-        const info = await attachedInfo(child);
-        if (!info?.ec) return;
-        try {
-          const subordinateStatements = await getSubordinateStatement(
-            federationFetchEndpoint,
-            child.id,
-            currentNode.ec,
-            signal,
-          );
-
-          info.ec.subordinates[currentNode.ec.entity] = subordinateStatements;
-        } catch (e) {
-          if (isAbortError(e)) throw e;
-          console.error(e);
-        }
-      }),
-    );
-  }
-
-  return updateGraph(currentNode, graph);
-};
-
-const mergeDiscovered = (current: Graph, discovered: Graph): Graph => {
-  let nodes = current.nodes;
-  for (const node of discovered.nodes) {
-    if (!nodes.some((existing) => existing.id === node.id)) {
-      nodes = [...nodes, node];
-    }
-  }
-  return { nodes, edges: current.edges };
+  return fromNodeInfo(currentNode);
 };
 
 export const discoverNodes = async (
@@ -271,17 +206,24 @@ export const discoverNodes = async (
   graph: Graph = { nodes: [], edges: [] },
 ): Promise<{ graph: Graph; failed: { entity: string; error: Error }[] }> => {
   const failed: { entity: string; error: Error }[] = [];
-  let current = graph;
+  const current: Graph = {
+    nodes: [...graph.nodes],
+    edges: [...graph.edges],
+  };
+  const byId = new Map(current.nodes.map((node) => [node.id, node]));
   const merge = createSerialQueue();
 
   await Promise.all(
     entities.map((entity) =>
       withDiscoveryTask(async () => {
-        const base = current;
         try {
-          const discovered = await discoverNode(entity, base);
+          const discovered = await discoverNode(entity, current);
           await merge(() => {
-            current = mergeDiscovered(current, discovered);
+            for (const node of discovered.nodes) {
+              if (byId.has(node.id)) continue;
+              current.nodes.push(node);
+              byId.set(node.id, node);
+            }
           });
         } catch (e) {
           console.error(e);
@@ -299,21 +241,30 @@ export const traverseUp = async (
   child: NodeInfo | undefined = undefined,
   graph: Graph = { nodes: [], edges: [] },
 ): Promise<Graph> => {
-  const newGraph = await discoverNode(currenECUrl, graph);
-  const discoveredNode = newGraph.nodes.find((node) =>
-    sameEntity(node.id, currenECUrl),
-  );
+  const discovered = await discoverNode(currenECUrl, graph);
+  const discoveredNode =
+    discovered.nodes.find((node) => sameEntity(node.id, currenECUrl)) ??
+    discovered.nodes[0];
 
-  if (!discoveredNode) return newGraph;
+  if (!discoveredNode?.info) return graph;
 
-  if (child) newGraph.edges.push(genEdge(discoveredNode.info, child));
+  const merged = updateGraph(discoveredNode.info, graph);
+  if (child) {
+    const edge = genEdge(discoveredNode.info, child);
+    const exists = merged.edges.some(
+      (item) =>
+        sameEntity(item.source, edge.source) &&
+        sameEntity(item.target, edge.target),
+    );
+    if (!exists) merged.edges.push(edge);
+  }
 
   const authorityHints = discoveredNode.info.ec.payload?.authority_hints;
 
   if (authorityHints && authorityHints.length > 0)
-    return traverseUp(authorityHints[0], discoveredNode.info, newGraph);
+    return traverseUp(authorityHints[0], discoveredNode.info, merged);
 
-  return newGraph;
+  return merged;
 };
 
 type TrustMarkIdSource = {
@@ -361,7 +312,9 @@ const issuerKeysFromGraph = async (iss: string, graph: Graph) => {
             sameEntity(node.info.ec.payload?.iss || "", iss)),
       ),
   );
-  const info = holder ? await attachedInfo(holder) : await entityStore.get(iss);
+  const info = holder?.info?.ec
+    ? holder.info
+    : await entityStore.get(holder?.id || iss);
   if (!info?.ec.valid) return [];
   return info.ec.payload.jwks?.keys ?? [];
 };

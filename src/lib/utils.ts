@@ -1,5 +1,6 @@
 import { Modal } from "bootstrap-italia";
 import { entityStore } from "./entity-store";
+import { isSessionIndexRef } from "./discoveryRequest";
 
 export const isValidUrl = (url: string): boolean => {
   try {
@@ -139,6 +140,13 @@ export const restoreSession = async (sessionName: string) => {
   const saved = JSON.parse(currentSession) as { graph?: string };
   const stored = await entityStore.getSession(sessionName);
   const graph = stored || saved.graph || "";
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(graph);
+  } catch {
+    parsed = undefined;
+  }
+  if (isSessionIndexRef(parsed)) await entityStore.restoreTopology(sessionName);
 
   sessionStorage.setItem("currentSessionName", sessionName);
   sessionStorage.setItem("currentSession", graph);

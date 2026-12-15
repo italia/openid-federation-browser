@@ -1,6 +1,18 @@
-import { NodeInfo } from "../openid-federation/types";
+import { NodeInfo, SubordianteStatement } from "../openid-federation/types";
 import { Graph, GraphNode, GraphEdge, EntityColor } from "./types";
 import { cleanEntityID, sameEntity } from "../utils";
+
+export const NEUTRAL_EDGE_FILL = "#c6c6c6";
+export const INVALID_EDGE_FILL = "#B8252A";
+
+/** A missing statement is neutral. Red is reserved for a statement that failed validation. */
+export const statementFill = (
+  statement: Pick<SubordianteStatement, "valid"> | undefined,
+): string =>
+  statement && !statement.valid ? INVALID_EDGE_FILL : NEUTRAL_EDGE_FILL;
+
+export const edgePairKey = (source: string, target: string): string =>
+  `${cleanEntityID(source)}\0${cleanEntityID(target)}`;
 
 export const genNode = (node: NodeInfo): GraphNode => {
   return {
@@ -20,12 +32,10 @@ export const genEdge = (parent: NodeInfo, child: NodeInfo): GraphEdge => {
     target: child.ec.entity,
     label: `${parent.ec.entity}->${child.ec.entity}`,
     subStatement: child.ec.subordinates[parent.ec.entity],
-    fill: "#c6c6c6",
+    fill: NEUTRAL_EDGE_FILL,
   };
 
-  if (!edge.subStatement) {
-    edge.fill = "#B8252A";
-  }
+  edge.fill = statementFill(edge.subStatement);
 
   return edge as GraphEdge;
 };
@@ -48,7 +58,7 @@ export const edgeBetween = (parent: GraphNode, child: GraphNode): GraphEdge => {
     source: parent.id,
     target: child.id,
     label: `${parent.id}->${child.id}`,
-    fill: detailed?.fill ?? "#c6c6c6",
+    fill: detailed?.fill ?? NEUTRAL_EDGE_FILL,
     subStatement: detailed?.subStatement,
   } as GraphEdge;
 };
@@ -65,33 +75,38 @@ export const linkDiscovery = (
   discovered: Graph,
   discovery: string,
   origin: DiscoveryOrigin | undefined,
+  byId?: Map<string, GraphNode>,
+  linked?: Set<string>,
 ): Graph => {
-  let nodes = current.nodes;
+  const index =
+    byId ??
+    new Map(current.nodes.map((node) => [cleanEntityID(node.id), node]));
   for (const node of discovered.nodes) {
-    if (!nodes.some((existing) => sameEntity(existing.id, node.id))) {
-      nodes = [...nodes, node];
-    }
+    const key = cleanEntityID(node.id);
+    if (index.has(key)) continue;
+    current.nodes.push(node);
+    index.set(key, node);
   }
 
-  const discoveredNode = nodes.find((node) => sameEntity(node.id, discovery));
+  const discoveredNode = index.get(cleanEntityID(discovery));
   const originNode = origin
-    ? nodes.find((node) => sameEntity(node.id, origin.originId))
+    ? index.get(cleanEntityID(origin.originId))
     : undefined;
-  if (!discoveredNode || !origin || !originNode)
-    return { nodes, edges: current.edges };
-  if (sameEntity(discoveredNode.id, originNode.id))
-    return { nodes, edges: current.edges };
+  if (!discoveredNode || !origin || !originNode) return current;
+  if (sameEntity(discoveredNode.id, originNode.id)) return current;
 
   if (discoveredNode.info)
     discoveredNode.info.istanciatedFrom = origin.originId;
 
   const parent = origin.originIsParent ? originNode : discoveredNode;
   const child = origin.originIsParent ? discoveredNode : originNode;
-  const linked = current.edges.some(
-    (edge) =>
-      sameEntity(edge.source, parent.id) && sameEntity(edge.target, child.id),
-  );
-  if (linked) return { nodes, edges: current.edges };
+  const pairs =
+    linked ??
+    new Set(
+      current.edges.map((edge) => edgePairKey(edge.source, edge.target)),
+    );
+  const pair = edgePairKey(parent.id, child.id);
+  if (pairs.has(pair)) return current;
 
   const parentInfo = parent.info?.ec
     ? parent
@@ -103,7 +118,9 @@ export const linkDiscovery = (
     { ...parent, info: parentInfo?.info ?? parent.info },
     { ...child, info: childInfo?.info ?? child.info },
   );
-  return { nodes, edges: [...current.edges, edge] };
+  current.edges.push(edge);
+  pairs.add(pair);
+  return current;
 };
 
 export const updateGraph = (node: NodeInfo, graph: Graph): Graph => {
