@@ -3,7 +3,12 @@ import { generateKeyPair, exportJWK, SignJWT, JWTPayload } from "jose";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EntityType } from "./types";
 import { Graph, GraphEdge, GraphNode } from "../graph-data/types";
-import { discoverNode, evaluateTrustChain, importView } from "./trustChain";
+import {
+  discoverNode,
+  evaluateTrustChain,
+  importView,
+  trustMarkIdentifier,
+} from "./trustChain";
 import { jsonToPublicKey } from "./utils";
 
 vi.mock("axios", () => ({
@@ -226,5 +231,38 @@ describe("importView", () => {
     const imported = await importView(JSON.stringify(view));
     expect(imported.graph.nodes[0].info.ec.valid).toBe(true);
     expect(imported.graph.nodes[0].info.ec.invalidReason).toBeUndefined();
+  });
+});
+
+describe("trustMarkIdentifier", () => {
+  it("uses id, then trust_mark_type, then trust_mark_id", () => {
+    expect(
+      trustMarkIdentifier({
+        id: "https://id.example",
+        trust_mark_type: "https://type.example",
+      }),
+    ).toBe("https://id.example");
+    expect(
+      trustMarkIdentifier({ trust_mark_type: "https://type.example" }),
+    ).toBe("https://type.example");
+    expect(trustMarkIdentifier({ trust_mark_id: "https://mark.example" })).toBe(
+      "https://mark.example",
+    );
+  });
+
+  it("falls through to the payload when the wrapper has no identifier", () => {
+    expect(
+      trustMarkIdentifier(
+        { trust_mark: "jwt" },
+        { trust_mark_id: "https://payload.example" },
+      ),
+    ).toBe("https://payload.example");
+    expect(
+      trustMarkIdentifier(
+        { id: "" },
+        { trust_mark_type: "https://type.example" },
+      ),
+    ).toBe("https://type.example");
+    expect(trustMarkIdentifier(undefined, {})).toBe("");
   });
 });

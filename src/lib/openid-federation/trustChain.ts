@@ -221,13 +221,31 @@ export const traverseUp = async (
   return newGraph;
 };
 
-const decodeTrustMark = (tm: Record<string, string>): TrustMark => ({
-  id: tm.id,
-  header: jose.decodeProtectedHeader(tm.trust_mark) as JWTHeader,
-  payload: jose.decodeJwt(tm.trust_mark),
-  jwt: tm.trust_mark,
-  valid: false,
-});
+const TRUST_MARK_ID_KEYS = ["id", "trust_mark_type", "trust_mark_id"] as const;
+
+export const trustMarkIdentifier = (
+  ...sources: Array<Record<string, unknown> | undefined>
+): string => {
+  for (const source of sources) {
+    if (!source) continue;
+    for (const key of TRUST_MARK_ID_KEYS) {
+      const value = source[key];
+      if (typeof value === "string" && value.length > 0) return value;
+    }
+  }
+  return "";
+};
+
+const decodeTrustMark = (tm: Record<string, string>): TrustMark => {
+  const payload = jose.decodeJwt(tm.trust_mark);
+  return {
+    id: trustMarkIdentifier(tm, payload),
+    header: jose.decodeProtectedHeader(tm.trust_mark) as JWTHeader,
+    payload,
+    jwt: tm.trust_mark,
+    valid: false,
+  };
+};
 
 const issuerKeysFromGraph = (iss: string, graph: Graph) => {
   const issuer = graph.nodes.find(

@@ -17,6 +17,7 @@ import { FormattedMessage } from "react-intl";
 import { SubAdvanceFiltersAtom } from "./SubAdvanceFilters";
 import { TrustMarkListing } from "./TrustMarkListing";
 import { getEntityTypes } from "../lib/openid-federation/utils";
+import { trustMarkIdentifier } from "../lib/openid-federation/trustChain";
 import {
   cleanEntityID,
   fmtValidity,
@@ -360,7 +361,7 @@ export const NodeMenuAtom = ({
                       <AccordionAtom
                         key={i}
                         accordinId={`trust-mark-${i}`}
-                        label={tm.id}
+                        label={trustMarkIdentifier({ id: tm.id }, tm.payload)}
                         hiddenElement={
                           <JWTViewer
                             id={`trust-mark-${i}-view`}
