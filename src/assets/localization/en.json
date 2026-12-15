@@ -31,7 +31,7 @@
   "error_console_source_discovery": "Discovery",
   "error_console_source_fetch": "Fetch",
   "error_console_source_import": "Import",
-  "error_console_link_label": "Error console, {count} errors",
+  "error_console_link_label": "Error console, {count, plural, one {# error} other {# errors}}",
   "entity_id_label": "Entity ID",
   "url_input_label": "URL: ",
   "error": "Error",

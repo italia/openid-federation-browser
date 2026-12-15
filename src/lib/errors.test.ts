@@ -4,16 +4,20 @@ import { describeError, loggedFromDetailLine } from "./errors";
 
 describe("describeError", () => {
   it("keeps status, url and response body for an HTTP failure", () => {
+    const config = {
+      url: "https://rp.example/.well-known/openid-federation",
+      headers: new axios.AxiosHeaders(),
+    };
     const error = new axios.AxiosError(
       "Request failed with status code 404",
       "ERR_BAD_REQUEST",
-      { url: "https://rp.example/.well-known/openid-federation" },
+      config,
       null,
       {
         status: 404,
         statusText: "Not Found",
         headers: {},
-        config: { headers: new axios.AxiosHeaders() },
+        config,
         data: {
           error: "not_found",
           error_description: "Unknown entity",

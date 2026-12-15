@@ -77,13 +77,11 @@ export const ErrorConsole = () => {
       <div className="row g-3 mb-4">
         {cards.map((card) => (
           <div className="col-6 col-lg-3" key={card.id}>
-            <div className="card h-100">
-              <div className="card-body py-3">
-                <p className={`${styles.meta} mb-1`}>
-                  <FormattedMessage id={card.labelId} />
-                </p>
-                <p className={styles.summaryValue}>{card.value}</p>
-              </div>
+            <div className={styles.summaryCard}>
+              <p className={`${styles.meta} ${styles.summaryLabel}`}>
+                <FormattedMessage id={card.labelId} />
+              </p>
+              <p className={styles.summaryValue}>{card.value}</p>
             </div>
           </div>
         ))}
