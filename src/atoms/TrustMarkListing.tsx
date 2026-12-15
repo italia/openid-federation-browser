@@ -25,13 +25,11 @@ export const TrustMarkListing = ({
 
   const ItemsRenderer = ({ items }: { items: string[] }) => {
     return (
-      <table style={{ listStyleType: "none", width: "100%" }}>
+      <table className="table table-sm table-hover align-middle mb-0 inspection-data">
         <tbody>
           {items.map((item, index) => (
             <tr key={index}>
-              <td>
-                <div className={`row justify-content-center`}>{item}</div>
-              </td>
+              <td>{item}</td>
             </tr>
           ))}
         </tbody>
@@ -73,7 +71,7 @@ export const TrustMarkListing = ({
   };
 
   return (
-    <div style={{ padding: "12px" }}>
+    <div className="py-2">
       <div className="container">
         <div className="row mt-1">
           <div className="col-11">

@@ -83,12 +83,12 @@ export const JWTViewer = ({
   }, [schemaValidity, headerSchemaValidity]);
 
   return (
-    <div className="container" style={{ width: "100%", padding: "14px 24px" }}>
+    <div className="container py-2">
       <div className="row" style={{ padding: "8px" }}>
         {validationFn && (
           <div className="col">
             <table
-              style={{ width: "100%", tableLayout: "fixed" }}
+              className="table table-sm align-middle mb-2 inspection-status"
               data-testid={`${id}-schema-validation-table-payload`}
             >
               <tbody>
@@ -127,8 +127,7 @@ export const JWTViewer = ({
               </div>
             )}
             <table
-              className="mt-3"
-              style={{ width: "100%", tableLayout: "fixed" }}
+              className="table table-sm align-middle mt-3 mb-2 inspection-status"
               data-testid={`${id}-schema-validation-table-header`}
             >
               <tbody>

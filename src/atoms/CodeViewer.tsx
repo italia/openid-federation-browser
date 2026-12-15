@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import Prism from "prismjs";
 import "prismjs/themes/prism-coy.css";
 import "prismjs/components/prism-json";
@@ -9,14 +9,18 @@ export interface CodeViewerProps {
 }
 
 export const CodeViewer = ({ code, language }: CodeViewerProps) => {
+  const codeRef = useRef<HTMLElement>(null);
+
   useEffect(() => {
-    Prism.highlightAll();
-  }, []);
+    if (codeRef.current) Prism.highlightElement(codeRef.current);
+  }, [code, language]);
 
   return (
     <div className="Code">
       <pre>
-        <code className={`language-${language}`}>{code}</code>
+        <code ref={codeRef} className={`language-${language}`}>
+          {code}
+        </code>
       </pre>
     </div>
   );
