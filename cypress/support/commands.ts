@@ -1,37 +1,41 @@
 /// <reference types="cypress" />
-// ***********************************************
-// This example commands.ts shows you how to
-// create various custom commands and overwrite
-// existing commands.
-//
-// For more comprehensive examples of custom
-// commands please read more here:
-// https://on.cypress.io/custom-commands
-// ***********************************************
-//
-//
-// -- This is a parent command --
-// Cypress.Commands.add('login', (email, password) => { ... })
-//
-//
-// -- This is a child command --
-// Cypress.Commands.add('drag', { prevSubject: 'element'}, (subject, options) => { ... })
-//
-//
-// -- This is a dual command --
-// Cypress.Commands.add('dismiss', { prevSubject: 'optional'}, (subject, options) => { ... })
-//
-//
-// -- This will overwrite an existing command --
-// Cypress.Commands.overwrite('visit', (originalFn, url, options) => { ... })
-//
-// declare global {
-//   namespace Cypress {
-//     interface Chainable {
-//       login(email: string, password: string): Chainable<void>
-//       drag(subject: string, options?: Partial<TypeOptions>): Chainable<Element>
-//       dismiss(subject: string, options?: Partial<TypeOptions>): Chainable<Element>
-//       visit(originalFn: CommandOriginalFn, url: string, options: Partial<VisitOptions>): Chainable<Element>
-//     }
-//   }
-// }
+
+export {};
+
+declare global {
+  namespace Cypress {
+    interface Chainable {
+      clearLocalStorageSnapshot(): Chainable<void>;
+      saveLocalStorage(): Chainable<void>;
+      restoreLocalStorage(): Chainable<void>;
+    }
+  }
+}
+
+// Snapshot kept in the spec process. Cypress 16 removed Cypress.env(), which
+// cypress-localstorage-commands still calls, so these three commands replace it.
+let localStorageSnapshot: Record<string, string> = {};
+
+Cypress.Commands.add("clearLocalStorageSnapshot", () => {
+  localStorageSnapshot = {};
+});
+
+Cypress.Commands.add("saveLocalStorage", () => {
+  cy.window().then((win) => {
+    const next: Record<string, string> = {};
+    for (let i = 0; i < win.localStorage.length; i += 1) {
+      const key = win.localStorage.key(i);
+      if (key != null) next[key] = win.localStorage.getItem(key) ?? "";
+    }
+    localStorageSnapshot = next;
+  });
+});
+
+Cypress.Commands.add("restoreLocalStorage", () => {
+  cy.window().then((win) => {
+    win.localStorage.clear();
+    Object.entries(localStorageSnapshot).forEach(([key, value]) => {
+      win.localStorage.setItem(key, value);
+    });
+  });
+});

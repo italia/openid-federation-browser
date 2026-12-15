@@ -6,6 +6,7 @@ import style from "../css/ContextMenu.module.css";
 import bodyStyle from "../css/BodyComponent.module.css";
 import { useNavigate } from "react-router-dom";
 import { truncateMiddle } from "../lib/utils";
+import { beginDiscovery } from "../lib/discoveryRequest";
 
 export const AnchorList = ({ embedded = false }: { embedded?: boolean }) => {
   const navigate = useNavigate();
@@ -27,13 +28,7 @@ export const AnchorList = ({ embedded = false }: { embedded?: boolean }) => {
                     title="Load"
                     aria-label="Load"
                     onClick={() => {
-                      sessionStorage.setItem(
-                        "trustAnchorUrl",
-                        JSON.stringify({ url: d.url, searchType: "anchor" }),
-                      );
-                      sessionStorage.removeItem("currentSession");
-                      sessionStorage.removeItem("currentSessionName");
-                      window.dispatchEvent(new Event("trustAnchorUrl"));
+                      beginDiscovery({ url: d.url, searchType: "anchor" });
                       navigate("/graphView", { replace: true });
                     }}
                   >

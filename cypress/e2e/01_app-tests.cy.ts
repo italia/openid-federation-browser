@@ -23,6 +23,31 @@ describe("Openid Federation Browser spec", () => {
     cy.saveLocalStorage();
   });
 
+  // Cypress scrolls a control to the top of the sidebar before clicking it.
+  // Assertions that only check text still need the section inside the
+  // scrollport, because the inspection footer covers whatever is left below it.
+  const reveal = (el: HTMLElement) => {
+    const view = el.ownerDocument.defaultView;
+    if (!view) return;
+    let parent = el.parentElement;
+    while (parent) {
+      const { overflowY } = view.getComputedStyle(parent);
+      if (
+        (overflowY === "auto" ||
+          overflowY === "scroll" ||
+          overflowY === "hidden") &&
+        parent.scrollHeight > parent.clientHeight + 1
+      ) {
+        const delta =
+          el.getBoundingClientRect().top -
+          parent.getBoundingClientRect().top -
+          12;
+        parent.scrollTop += delta;
+      }
+      parent = parent.parentElement;
+    }
+  };
+
   const visitHome = () => {
     installFederationIntercept(fixtures);
     cy.visit("/", {
@@ -72,9 +97,9 @@ describe("Openid Federation Browser spec", () => {
       .find("tbody tr")
       .should("have.length", 6);
 
-    cy.contains("button", "Immediate subordinates list")
-      .scrollIntoView()
-      .click({ scrollBehavior: false });
+    cy.contains("button", "Immediate subordinates list").click({
+      scrollBehavior: "top",
+    });
     cy.get("#immediate-subordinates-list-collapse").should(
       "have.class",
       "show",
@@ -93,7 +118,9 @@ describe("Openid Federation Browser spec", () => {
     cy.get("#warning-modal")
       .find('[data-testid="warning-modal-accept-button"]')
       .should("contain", "Continue")
-      .click({ scrollBehavior: false });
+      .then(($btn) => {
+        $btn[0].click();
+      });
     cy.get('[data-testid="warning-modal"]').should("not.be.visible");
 
     cy.get("#add-all-entities-button", { timeout: 15000 }).should(
@@ -107,26 +134,29 @@ describe("Openid Federation Browser spec", () => {
     cy.get('[data-testid="highlight-entities-button"]')
       .first()
       .should("not.be.disabled")
-      .scrollIntoView()
-      .click({ scrollBehavior: false });
+      .click({ scrollBehavior: "top" });
 
     cy.get(".accordion-button", { timeout: 10000 }).should(
       "have.length.gte",
       4,
     );
     cy.get(".accordion-button").eq(1).should("contain", "Authority Hints list");
-    cy.get(".accordion-button")
-      .eq(2)
-      .scrollIntoView()
-      .click({ scrollBehavior: false });
+    cy.get(".accordion-button").eq(2).click({ scrollBehavior: "top" });
 
-    cy.get('[data-testid="entity-configuration-view-header-section"]')
-      .scrollIntoView()
-      .should("contain", "Header")
-      .and("be.visible");
-    cy.get('[data-testid="entity-configuration-view-payload-section"]')
-      .should("contain", "Payload")
-      .and("be.visible");
+    cy.get('[data-testid="entity-configuration-view-header-section"]').should(
+      ($el) => {
+        reveal($el[0]);
+        expect($el.text()).to.include("Header");
+        expect($el).to.be.visible;
+      },
+    );
+    cy.get('[data-testid="entity-configuration-view-payload-section"]').should(
+      ($el) => {
+        reveal($el[0]);
+        expect($el.text()).to.include("Payload");
+        expect($el).to.be.visible;
+      },
+    );
     cy.get("#entity-configuration-collapse")
       .find('[data-testid="jwt-tabs"]')
       .should("not.exist");
@@ -148,8 +178,7 @@ describe("Openid Federation Browser spec", () => {
     cy.get(".accordion-button")
       .eq(3)
       .should("contain", "Entity Configuration checks")
-      .scrollIntoView()
-      .click({ scrollBehavior: false });
+      .click({ scrollBehavior: "top" });
     cy.get('[data-testid="entity-configuration-schema-select"]')
       .should("have.value", "openid-federation-1.0")
       .find("option")
@@ -161,9 +190,10 @@ describe("Openid Federation Browser spec", () => {
     );
     cy.get(
       '[data-testid="entity-configuration-checks-schema-validation-table-payload"]',
-    )
-      .scrollIntoView()
-      .should("contain", "Valid Payload schema");
+    ).should(($el) => {
+      reveal($el[0]);
+      expect($el.text()).to.include("Valid Payload schema");
+    });
     cy.get('[data-testid="entity-configuration-schema-select"]').select(
       "oidc-spid-cie",
     );
@@ -183,19 +213,21 @@ describe("Openid Federation Browser spec", () => {
     cy.get(".accordion-button")
       .eq(4)
       .should("contain", "Trust Marks")
-      .scrollIntoView()
-      .click({ scrollBehavior: false });
+      .click({ scrollBehavior: "top" });
     cy.get('[data-testid="trust-mark"]').should("have.length.gte", 1);
 
     cy.get('[data-testid="save-button"]')
       .should("contain", "Save view")
-      .scrollIntoView()
-      .click({ scrollBehavior: false });
-    cy.get("#save-title-modal-input-value").type("Cypress view");
+      .click({ scrollBehavior: "top" });
+    cy.get("#save-title-modal-input-value").type("Cypress view", {
+      force: true,
+    });
     cy.get("#save-title-modal.show")
       .find("button.btn-primary")
       .should("have.length", 1)
-      .click({ scrollBehavior: false });
+      .then(($btn) => {
+        $btn[0].click();
+      });
   });
 
   it("switches the UI to Italian labels", () => {

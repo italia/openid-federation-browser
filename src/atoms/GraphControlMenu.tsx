@@ -3,33 +3,51 @@ import { Link } from "react-router-dom";
 import { IconAtom } from "./Icon";
 import { FormattedMessage } from "react-intl";
 import headerStyle from "../css/Header.module.css";
+import bodyStyle from "../css/BodyComponent.module.css";
 
 export interface GraphControlMenuAtomProps {
   showTCButton: boolean;
+  canClear: boolean;
   onSessionSave: () => void;
   onExport: () => void;
   onTCCopy: () => void;
   onEntityAdd: () => void;
+  onClearViewport: () => void;
 }
 
 export const GraphControlMenuAtom = ({
   showTCButton,
+  canClear,
   onSessionSave,
   onExport,
   onTCCopy,
   onEntityAdd,
+  onClearViewport,
 }: GraphControlMenuAtomProps) => {
   return (
-    <div
-      style={{
-        zIndex: 9,
-        position: "absolute",
-        top: 15,
-        right: 15,
-        padding: 1,
-        color: "white",
-      }}
-    >
+    <div className={bodyStyle.viewportControls}>
+      <button
+        className={`btn btn-primary btn-sm py-1 px-2 mt-2 ${headerStyle.headerText}`}
+        style={{ display: "block", width: "100%" }}
+        onClick={onClearViewport}
+        disabled={!canClear}
+        data-testid="clear-viewport-button"
+      >
+        <div className="row align-items-start">
+          <div className="col-3">
+            <IconAtom
+              iconID="#it-delete"
+              className="icon-sm icon-white"
+              isRounded={false}
+            />
+          </div>
+          <div className="col-md-auto">
+            <span className="titillium-web-bold" style={{ fontSize: "14px" }}>
+              <FormattedMessage id="clear_viewport" />
+            </span>
+          </div>
+        </div>
+      </button>
       <button
         className={`btn btn-primary btn-sm py-1 px-2 mt-2 ${headerStyle.headerText}`}
         style={{ display: "block", width: "100%" }}

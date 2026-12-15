@@ -112,6 +112,9 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
+  /* :root sets scroll-behavior: smooth. A smooth scroll leaves the click
+     point under the footer until the animation ends. */
+  scroll-behavior: auto;
   padding: 0.75rem 0.5rem 1rem;
   background: #f5f6f7;
 }
