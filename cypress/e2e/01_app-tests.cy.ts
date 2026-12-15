@@ -72,9 +72,9 @@ describe("Openid Federation Browser spec", () => {
       .find("tbody tr")
       .should("have.length", 6);
 
-    cy.contains("button", "Immediate subordinates list").click({
-      scrollBehavior: false,
-    });
+    cy.contains("button", "Immediate subordinates list")
+      .scrollIntoView()
+      .click({ scrollBehavior: false });
     cy.get("#immediate-subordinates-list-collapse").should(
       "have.class",
       "show",
@@ -120,17 +120,17 @@ describe("Openid Federation Browser spec", () => {
       .scrollIntoView()
       .click({ scrollBehavior: false });
 
-    cy.get("#entity-configuration-view-header-section")
+    cy.get('[data-testid="entity-configuration-view-header-section"]')
       .scrollIntoView()
       .should("contain", "Header")
       .and("be.visible");
-    cy.get("#entity-configuration-view-payload-section")
+    cy.get('[data-testid="entity-configuration-view-payload-section"]')
       .should("contain", "Payload")
       .and("be.visible");
     cy.get("#entity-configuration-collapse")
       .find('[data-testid="jwt-tabs"]')
       .should("not.exist");
-    cy.get("#entity-configuration-view-header-section")
+    cy.get('[data-testid="entity-configuration-view-header-section"]')
       .closest(".container")
       .find('[data-testid="copy-raw-jwt-button"]')
       .should("contain", "Copy raw JWT");
@@ -223,6 +223,8 @@ describe("Openid Federation Browser spec", () => {
           value: "en-US",
           configurable: true,
         });
+        // The previous test stores Italian in ofb.lang, which overrides navigator.language.
+        win.localStorage.setItem("ofb.lang", "en");
       },
     });
 
