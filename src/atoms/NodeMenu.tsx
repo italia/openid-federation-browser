@@ -1,6 +1,6 @@
 import React from "react";
 import { AccordionAtom } from "./Accordion";
-import { JWTViewer } from "./JWTViewer";
+import { JWTViewer, SchemaStatus } from "./JWTViewer";
 import { InfoView } from "../atoms/InfoView";
 import { GraphNode } from "../lib/graph-data/types";
 import { PaginatedListAtom } from "../atoms/PaginatedList";
@@ -317,16 +317,32 @@ export const NodeMenuAtom = ({
             labelId="entity_configuration_data"
             hiddenElement={
               <JWTViewer
-                key={`jwt-${isLeaf ? "leaf" : "entity"}-${+data.info.ec.jwt ? data.info.ec.jwt.slice(0, 12) : "no"}`}
+                key={`jwt-${data.info.ec.entity}`}
                 id="entity-configuration-view"
                 raw={data.info.ec.jwt}
                 decodedPayload={data.info.ec.payload as object}
                 decodedHeader={data.info.ec.header as object}
-                validationFn={validateEC}
-                headerValidationFn={validateHeaderEntityConfiguration}
-                schemaUrl={`${import.meta.env.VITE_ENTITY_CONFIG_SCHEMA}`}
-                headerSchemaUrl={`${import.meta.env.VITE_ENTITY_HEADER_SCHEMA}`}
+                layout="sections"
+                showValidation={false}
               />
+            }
+          />
+          <AccordionAtom
+            accordinId="entity-configuration-checks"
+            labelId="entity_configuration_checks"
+            hiddenElement={
+              <div className="container py-2">
+                <SchemaStatus
+                  key={`ec-checks-${data.info.ec.entity}`}
+                  id="entity-configuration-checks"
+                  decodedPayload={data.info.ec.payload as object}
+                  decodedHeader={data.info.ec.header as object}
+                  validationFn={validateEC}
+                  headerValidationFn={validateHeaderEntityConfiguration}
+                  schemaUrl={`${import.meta.env.VITE_ENTITY_CONFIG_SCHEMA}`}
+                  headerSchemaUrl={`${import.meta.env.VITE_ENTITY_HEADER_SCHEMA}`}
+                />
+              </div>
             }
           />
           {data.info.trustMarks && (

@@ -58,7 +58,7 @@ describe("Openid Federation Browser spec", () => {
     );
     cy.get('[data-testid="node-context-sidebar"]').should("exist");
 
-    cy.get(".accordion-button").should("have.length", 3);
+    cy.get(".accordion-button").should("have.length", 4);
     cy.get(".accordion-button")
       .first()
       .should("have.class", "show")
@@ -120,35 +120,47 @@ describe("Openid Federation Browser spec", () => {
       .scrollIntoView()
       .click({ scrollBehavior: false });
 
-    cy.get(
-      '[data-testid="entity-configuration-view-schema-validation-table-payload"]',
-    )
+    cy.get("#entity-configuration-view-header-section")
       .scrollIntoView()
-      .should("contain", "Payload schema");
-    cy.get("#entity-configuration-view-nav-header-tab")
+      .should("contain", "Header")
+      .and("be.visible");
+    cy.get("#entity-configuration-view-payload-section")
+      .should("contain", "Payload")
+      .and("be.visible");
+    cy.get("#entity-configuration-collapse")
+      .find('[data-testid="jwt-tabs"]')
+      .should("not.exist");
+    cy.get("#entity-configuration-view-header-section")
       .closest(".container")
       .find('[data-testid="copy-raw-jwt-button"]')
       .should("contain", "Copy raw JWT");
-    cy.get("#entity-configuration-view-nav-header-tab")
-      .should("have.class", "active")
-      .and("contain", "Header");
-    cy.get("#entity-configuration-view-nav-header")
-      .scrollIntoView()
-      .should("have.class", "active");
-
-    cy.get("#entity-configuration-view-nav-payload-tab")
-      .scrollIntoView()
-      .click({ scrollBehavior: false });
-    cy.get("#entity-configuration-view-nav-payload")
-      .should("have.class", "active")
-      .scrollIntoView();
-    cy.get("#entity-configuration-view-nav-header").should(
-      "not.have.class",
-      "active",
+    cy.get('[data-testid="entity-configuration-view-header-copy"]').should(
+      "have.attr",
+      "aria-label",
+      "Copy header",
+    );
+    cy.get('[data-testid="entity-configuration-view-payload-copy"]').should(
+      "have.attr",
+      "aria-label",
+      "Copy payload",
     );
 
     cy.get(".accordion-button")
       .eq(3)
+      .should("contain", "Entity Configuration checks")
+      .scrollIntoView()
+      .click({ scrollBehavior: false });
+    cy.get(
+      '[data-testid="entity-configuration-checks-schema-validation-table-payload"]',
+    )
+      .scrollIntoView()
+      .should("contain", "Payload schema");
+    cy.get(
+      '[data-testid="entity-configuration-checks-schema-validation-table-header"]',
+    ).should("contain", "Header schema");
+
+    cy.get(".accordion-button")
+      .eq(4)
       .should("contain", "Trust Marks")
       .scrollIntoView()
       .click({ scrollBehavior: false });
