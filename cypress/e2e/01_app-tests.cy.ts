@@ -23,10 +23,9 @@ describe("Openid Federation Browser spec", () => {
     cy.saveLocalStorage();
   });
 
-  // The inspection footer covers the center of a control that is only partly
-  // inside the scrollport. Cypress retries the click without repeating an
-  // earlier scroll, so a webfont swap on CI puts the click point back on the
-  // footer. Re-apply the scroll until the control itself is the hit target.
+  // Cypress scrolls a control to the top of the sidebar before clicking it.
+  // Assertions that only check text still need the section inside the
+  // scrollport, because the inspection footer covers whatever is left below it.
   const reveal = (el: HTMLElement) => {
     const view = el.ownerDocument.defaultView;
     if (!view) return;
@@ -47,17 +46,6 @@ describe("Openid Federation Browser spec", () => {
       }
       parent = parent.parentElement;
     }
-  };
-
-  const prepareClick = ($el: JQuery<HTMLElement>) => {
-    const el = $el[0];
-    reveal(el);
-    const rect = el.getBoundingClientRect();
-    const hit = el.ownerDocument.elementFromPoint(
-      rect.left + rect.width / 2,
-      rect.top + rect.height / 2,
-    );
-    expect(hit === el || (hit != null && el.contains(hit))).to.eq(true);
   };
 
   const visitHome = () => {
@@ -109,9 +97,9 @@ describe("Openid Federation Browser spec", () => {
       .find("tbody tr")
       .should("have.length", 6);
 
-    cy.contains("button", "Immediate subordinates list")
-      .should(prepareClick)
-      .click({ scrollBehavior: false });
+    cy.contains("button", "Immediate subordinates list").click({
+      scrollBehavior: "top",
+    });
     cy.get("#immediate-subordinates-list-collapse").should(
       "have.class",
       "show",
@@ -146,18 +134,14 @@ describe("Openid Federation Browser spec", () => {
     cy.get('[data-testid="highlight-entities-button"]')
       .first()
       .should("not.be.disabled")
-      .should(prepareClick)
-      .click({ scrollBehavior: false });
+      .click({ scrollBehavior: "top" });
 
     cy.get(".accordion-button", { timeout: 10000 }).should(
       "have.length.gte",
       4,
     );
     cy.get(".accordion-button").eq(1).should("contain", "Authority Hints list");
-    cy.get(".accordion-button")
-      .eq(2)
-      .should(prepareClick)
-      .click({ scrollBehavior: false });
+    cy.get(".accordion-button").eq(2).click({ scrollBehavior: "top" });
 
     cy.get('[data-testid="entity-configuration-view-header-section"]').should(
       ($el) => {
@@ -194,8 +178,7 @@ describe("Openid Federation Browser spec", () => {
     cy.get(".accordion-button")
       .eq(3)
       .should("contain", "Entity Configuration checks")
-      .should(prepareClick)
-      .click({ scrollBehavior: false });
+      .click({ scrollBehavior: "top" });
     cy.get('[data-testid="entity-configuration-schema-select"]')
       .should("have.value", "openid-federation-1.0")
       .find("option")
@@ -230,14 +213,12 @@ describe("Openid Federation Browser spec", () => {
     cy.get(".accordion-button")
       .eq(4)
       .should("contain", "Trust Marks")
-      .should(prepareClick)
-      .click({ scrollBehavior: false });
+      .click({ scrollBehavior: "top" });
     cy.get('[data-testid="trust-mark"]').should("have.length.gte", 1);
 
     cy.get('[data-testid="save-button"]')
       .should("contain", "Save view")
-      .should(prepareClick)
-      .click({ scrollBehavior: false });
+      .click({ scrollBehavior: "top" });
     cy.get("#save-title-modal-input-value").type("Cypress view", {
       force: true,
     });
