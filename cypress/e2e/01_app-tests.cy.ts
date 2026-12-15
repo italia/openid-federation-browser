@@ -16,6 +16,16 @@ describe("Openid Federation Browser spec", () => {
   });
 
   beforeEach(() => {
+    // A webfont that arrives mid-test grows the sidebar and slides the next
+    // control under the footer after the scroll has already run.
+    cy.intercept("GET", "https://fonts.googleapis.com/**", {
+      statusCode: 200,
+      body: "",
+    });
+    cy.intercept("GET", "https://fonts.gstatic.com/**", {
+      statusCode: 200,
+      body: "",
+    });
     cy.restoreLocalStorage();
   });
 
@@ -23,35 +33,33 @@ describe("Openid Federation Browser spec", () => {
     cy.saveLocalStorage();
   });
 
-  // The inspection footer is painted over whatever sits at the bottom of the
-  // sidebar. Move the target to the top of each clipping ancestor, instantly,
-  // so the click point is the control itself.
-  const expose = (el: HTMLElement) => {
+  // The inspection footer covers the center of a control that is only partly
+  // inside the scrollport. Move that control up by setting scrollTop. Cypress
+  // does not repeat this scroll on click retries, and scrollTo() left the
+  // panel unmoved on GitHub's headless Chrome.
+  const reveal = (el: HTMLElement) => {
     let parent = el.parentElement;
     while (parent) {
-      const { overflowY } = getComputedStyle(parent);
-      if (
-        (overflowY === "auto" ||
-          overflowY === "scroll" ||
-          overflowY === "hidden") &&
-        parent.scrollHeight > parent.clientHeight + 1
-      ) {
+      if (parent.scrollHeight > parent.clientHeight + 1) {
         const delta =
           el.getBoundingClientRect().top -
           parent.getBoundingClientRect().top -
           12;
-        parent.scrollTo({
-          top: parent.scrollTop + delta,
-          behavior: "instant",
-        });
+        parent.scrollTop += delta;
       }
       parent = parent.parentElement;
     }
   };
 
   const prepareClick = ($el: JQuery<HTMLElement>) => {
-    expose($el[0]);
-    return $el;
+    const el = $el[0];
+    reveal(el);
+    const rect = el.getBoundingClientRect();
+    const hit = el.ownerDocument.elementFromPoint(
+      rect.left + rect.width / 2,
+      rect.top + rect.height / 2,
+    );
+    expect(hit === el || (hit != null && el.contains(hit))).to.eq(true);
   };
 
   const visitHome = () => {
@@ -104,7 +112,7 @@ describe("Openid Federation Browser spec", () => {
       .should("have.length", 6);
 
     cy.contains("button", "Immediate subordinates list")
-      .then(prepareClick)
+      .should(prepareClick)
       .click({ scrollBehavior: false });
     cy.get("#immediate-subordinates-list-collapse").should(
       "have.class",
@@ -138,7 +146,7 @@ describe("Openid Federation Browser spec", () => {
     cy.get('[data-testid="highlight-entities-button"]')
       .first()
       .should("not.be.disabled")
-      .then(prepareClick)
+      .should(prepareClick)
       .click({ scrollBehavior: false });
 
     cy.get(".accordion-button", { timeout: 10000 }).should(
@@ -148,23 +156,23 @@ describe("Openid Federation Browser spec", () => {
     cy.get(".accordion-button").eq(1).should("contain", "Authority Hints list");
     cy.get(".accordion-button")
       .eq(2)
-      .then(prepareClick)
+      .should(prepareClick)
       .click({ scrollBehavior: false });
 
-    cy.get('[data-testid="entity-configuration-view-header-section"]')
-      .then(($el) => {
-        expose($el[0]);
-        return $el;
-      })
-      .should("contain", "Header")
-      .and("be.visible");
-    cy.get('[data-testid="entity-configuration-view-payload-section"]')
-      .then(($el) => {
-        expose($el[0]);
-        return $el;
-      })
-      .should("contain", "Payload")
-      .and("be.visible");
+    cy.get('[data-testid="entity-configuration-view-header-section"]').should(
+      ($el) => {
+        reveal($el[0]);
+        expect($el.text()).to.include("Header");
+        expect($el).to.be.visible;
+      },
+    );
+    cy.get('[data-testid="entity-configuration-view-payload-section"]').should(
+      ($el) => {
+        reveal($el[0]);
+        expect($el.text()).to.include("Payload");
+        expect($el).to.be.visible;
+      },
+    );
     cy.get("#entity-configuration-collapse")
       .find('[data-testid="jwt-tabs"]')
       .should("not.exist");
@@ -186,7 +194,7 @@ describe("Openid Federation Browser spec", () => {
     cy.get(".accordion-button")
       .eq(3)
       .should("contain", "Entity Configuration checks")
-      .then(prepareClick)
+      .should(prepareClick)
       .click({ scrollBehavior: false });
     cy.get('[data-testid="entity-configuration-schema-select"]')
       .should("have.value", "openid-federation-1.0")
@@ -199,12 +207,10 @@ describe("Openid Federation Browser spec", () => {
     );
     cy.get(
       '[data-testid="entity-configuration-checks-schema-validation-table-payload"]',
-    )
-      .then(($el) => {
-        expose($el[0]);
-        return $el;
-      })
-      .should("contain", "Valid Payload schema");
+    ).should(($el) => {
+      reveal($el[0]);
+      expect($el.text()).to.include("Valid Payload schema");
+    });
     cy.get('[data-testid="entity-configuration-schema-select"]').select(
       "oidc-spid-cie",
     );
@@ -224,13 +230,13 @@ describe("Openid Federation Browser spec", () => {
     cy.get(".accordion-button")
       .eq(4)
       .should("contain", "Trust Marks")
-      .then(prepareClick)
+      .should(prepareClick)
       .click({ scrollBehavior: false });
     cy.get('[data-testid="trust-mark"]').should("have.length.gte", 1);
 
     cy.get('[data-testid="save-button"]')
       .should("contain", "Save view")
-      .then(prepareClick)
+      .should(prepareClick)
       .click({ scrollBehavior: false });
     cy.get("#save-title-modal-input-value").type("Cypress view");
     cy.get("#save-title-modal.show")
