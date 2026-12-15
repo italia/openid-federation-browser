@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>OpenID Federation Browser</title>
+    <script>
+      // GitHub Pages only serves files that exist. A client route such as
+      // /openid-federation-browser/main/graphView 404s here. Send the browser
+      // to that build's index, and let index.html restore this URL.
+      (function () {
+        var prefix = "/openid-federation-browser/";
+        var key = "gh-pages-spa-path";
+        var path = window.location.pathname;
+        if (path.length > 1 && path.charAt(path.length - 1) === "/") {
+          path = path.slice(0, -1);
+        }
+        if (path.indexOf(prefix) !== 0) return;
+        var rest = path.slice(prefix.length);
+        var slash = rest.lastIndexOf("/");
+        if (slash <= 0) return;
+        var base = prefix + rest.slice(0, slash) + "/";
+        try {
+          sessionStorage.setItem(
+            key,
+            path + window.location.search + window.location.hash,
+          );
+        } catch (e) {}
+        window.location.replace(base);
+      })();
+    </script>
+  </head>
+  <body></body>
+</html>

@@ -2,6 +2,25 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <script>
+      // Pair of scripts/gh-pages-404.html. Runs before the bundle so React
+      // Router reads the deep link that GitHub Pages could not serve.
+      (function () {
+        var prefix = "/openid-federation-browser/";
+        var key = "gh-pages-spa-path";
+        try {
+          var saved = sessionStorage.getItem(key);
+          if (!saved) return;
+          sessionStorage.removeItem(key);
+          if (saved.indexOf(prefix) !== 0) return;
+          var current =
+            window.location.pathname +
+            window.location.search +
+            window.location.hash;
+          if (saved !== current) history.replaceState(null, "", saved);
+        } catch (e) {}
+      })();
+    </script>
     <!--link rel="icon" href="%PUBLIC_URL%/favicon.ico" /-->
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#000000" />
@@ -31,8 +50,8 @@
       rel="stylesheet"
     />
     <title>OpenID Federation Browser</title>
-    <script type="module" crossorigin src="./assets/index-CuhbrtQ1.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-DtorVwof.css">
+    <script type="module" crossorigin src="/openid-federation-browser/main/assets/index-QEBJLW2H.js"></script>
+    <link rel="stylesheet" crossorigin href="/openid-federation-browser/main/assets/index-DUpaSICY.css">
   </head>
   <body>
     <noscript>You need to enable JavaScript to run this app.</noscript>
