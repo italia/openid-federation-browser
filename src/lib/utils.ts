@@ -1,4 +1,10 @@
 import { Modal } from "bootstrap-italia";
+import { entityStore } from "./entity-store";
+import {
+  CURRENT_SESSION_KEY,
+  isSessionIndexRef,
+  SESSION_IMPORT_REF,
+} from "./discoveryRequest";
 
 export const isValidUrl = (url: string): boolean => {
   try {
@@ -109,6 +115,21 @@ export const downloadJsonFile = (
   a.remove();
 };
 
+/** Keep a dump in IndexedDB and leave only a small pointer in sessionStorage. */
+export const stageImportedDump = async (dump: Blob): Promise<void> => {
+  await entityStore.putPendingImport(dump);
+  try {
+    sessionStorage.removeItem("currentSessionName");
+    sessionStorage.setItem(
+      CURRENT_SESSION_KEY,
+      JSON.stringify(SESSION_IMPORT_REF),
+    );
+  } catch (error) {
+    await entityStore.clearPendingImport();
+    throw error;
+  }
+};
+
 export const persistSession = async (screenShot: string) => {
   let currentSessionName = sessionStorage.getItem("currentSessionName");
 
@@ -120,21 +141,34 @@ export const persistSession = async (screenShot: string) => {
 
   const croppedImage = await cropImage(screenShot, 60, 40);
 
+  const index = sessionStorage.getItem("currentSession") || "";
+  await entityStore.putSession(currentSessionName, index);
+
   const currentSession = JSON.stringify({
     screenShot: croppedImage,
-    graph: sessionStorage.getItem("currentSession") || "",
     date: Math.floor(Date.now() / 1000),
   });
 
   localStorage.setItem(currentSessionName, currentSession);
 };
 
-export const restoreSession = (sessionName: string) => {
+export const restoreSession = async (sessionName: string) => {
   const currentSession = localStorage.getItem(sessionName);
   if (!currentSession) return;
 
+  const saved = JSON.parse(currentSession) as { graph?: string };
+  const stored = await entityStore.getSession(sessionName);
+  const graph = stored || saved.graph || "";
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(graph);
+  } catch {
+    parsed = undefined;
+  }
+  if (isSessionIndexRef(parsed)) await entityStore.restoreTopology(sessionName);
+
   sessionStorage.setItem("currentSessionName", sessionName);
-  sessionStorage.setItem("currentSession", JSON.parse(currentSession)["graph"]);
+  sessionStorage.setItem("currentSession", graph);
 };
 
 export const getSessionsList = () => {
@@ -154,6 +188,7 @@ export const getSessionsList = () => {
 
 export const deleteSession = (sessionName: string) => {
   localStorage.removeItem(sessionName);
+  void entityStore.deleteSession(sessionName);
 };
 
 export const cropImage = (

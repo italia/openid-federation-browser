@@ -1,6 +1,10 @@
 import axios from "axios";
 import { describe, expect, it } from "vitest";
-import { describeError, loggedFromDetailLine } from "./errors";
+import {
+  describeError,
+  isStorageQuotaError,
+  loggedFromDetailLine,
+} from "./errors";
 
 describe("describeError", () => {
   it("keeps status, url and response body for an HTTP failure", () => {
@@ -42,6 +46,16 @@ describe("describeError", () => {
 
     expect(described.message).toBe("Invalid subordinate list response");
     expect(described.detail).toContain("Invalid subordinate list response");
+  });
+
+  it("recognizes a storage quota failure", () => {
+    expect(
+      isStorageQuotaError(new DOMException("quota", "QuotaExceededError")),
+    ).toBe(true);
+    expect(
+      isStorageQuotaError({ name: "NS_ERROR_DOM_QUOTA_REACHED", code: 1014 }),
+    ).toBe(true);
+    expect(isStorageQuotaError(new Error("Not a valid JSON"))).toBe(false);
   });
 
   it("splits an entity dialog line into entity and message", () => {

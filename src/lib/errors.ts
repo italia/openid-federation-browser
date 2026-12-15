@@ -80,6 +80,18 @@ export const describeError = (
   return { message, detail: message };
 };
 
+export const isStorageQuotaError = (error: unknown): boolean => {
+  if (!error || typeof error !== "object") return false;
+  const name = (error as { name?: unknown }).name;
+  const code = (error as { code?: unknown }).code;
+  return (
+    name === "QuotaExceededError" ||
+    name === "NS_ERROR_DOM_QUOTA_REACHED" ||
+    code === 22 ||
+    code === 1014
+  );
+};
+
 export const loggedFromThrown = (
   source: ErrorSource,
   error: unknown,

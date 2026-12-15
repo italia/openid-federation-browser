@@ -1,6 +1,6 @@
 {
   "name": "openid-federation-browser",
-  "version": "0.18.1",
+  "version": "1.0.0-alpha",
   "homepage": "./",
   "private": true,
   "type": "module",
@@ -17,6 +17,7 @@
     "axios": "^1.12.0",
     "bootstrap-italia": "^2.13.3",
     "express": "^4.21.2",
+    "graphology": "^0.26.0",
     "jose": "^5.9.6",
     "prismjs": "^1.30.0",
     "react": "^18.3.1",
@@ -27,6 +28,7 @@
     "react-router-dom": "^7.1.5",
     "reagraph": "4.22.0",
     "sass": "^1.83.4",
+    "sigma": "^4.1.1",
     "vite": "^6.3.6",
     "vite-plugin-svgr": "^4.3.0",
     "vite-tsconfig-paths": "^5.1.4"
@@ -43,7 +45,7 @@
     "format": "prettier . --write",
     "format:check": "prettier . --check",
     "test": "vitest run",
-    "test:e2e": "cypress run",
+    "test:e2e": "cypress run --browser chrome",
     "proxy": "node bin/proxy.js"
   },
   "browserslist": {

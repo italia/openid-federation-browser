@@ -293,6 +293,31 @@
   box-shadow: inset 0 -3px 0 #0066cc !important;
 }
 
+.discovery-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.4rem 1rem;
+  background: #f2f7fc;
+  border-top: 1px solid #d9e6f2;
+  flex-shrink: 0;
+}
+
+.discovery-bar .progress {
+  flex: 1 1 auto;
+  height: 0.75rem;
+  margin: 0;
+}
+
+.discovery-bar-count {
+  flex: 0 0 auto;
+  min-width: 5.5rem;
+  text-align: right;
+  font-size: 0.875rem;
+  color: #1a1a1a;
+}
+
 #page-footer {
   margin: 0;
   padding: 0.25rem 0;
@@ -304,6 +329,17 @@
 
 #page-footer > .container {
   padding-left: calc(var(--bs-gutter-x, 2rem) * 1 + 0.5rem);
+  gap: 1rem;
+}
+
+.footer-meter {
+  margin: 0 0 0 auto;
+  flex: 0 0 auto;
+  color: #fff;
+  font-size: 0.875rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-align: right;
 }
 
 #page-footer a {
@@ -342,6 +378,10 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  #page-footer > .footer-bar {
+    align-items: flex-end !important;
   }
 
   #page-footer .d-flex.flex-wrap {

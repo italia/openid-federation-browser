@@ -1,36 +1,56 @@
 import React from "react";
-import { useState, ChangeEvent } from "react";
-import { FormattedMessage } from "react-intl";
+import { useRef, useState, ChangeEvent } from "react";
+import { FormattedMessage, useIntl } from "react-intl";
 import { useNavigate } from "react-router-dom";
 import { IconAtom } from "./Icon";
 import { publishCurrentSession } from "../lib/discoveryRequest";
+import { isStorageQuotaError } from "../lib/errors";
+import { stageImportedDump } from "../lib/utils";
 
 export const ViewImportAtom = () => {
   const navigate = useNavigate();
-  const [file, setFile] = useState<string | undefined>(undefined);
+  const intl = useIntl();
+  const busy = useRef(false);
+  const [file, setFile] = useState<File | undefined>(undefined);
   const [fileName, setFileName] = useState<string | undefined>(undefined);
   const [fileSize, setFileSize] = useState<string | undefined>(undefined);
+  const [importError, setImportError] = useState<string | undefined>(undefined);
+  const [importing, setImporting] = useState(false);
 
-  const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files) {
-      const text = await e.target.files[0].text();
-      setFile(text);
-
-      const fileName = e.target.files[0].name;
-      setFileName(fileName);
-
-      const fileSize = e.target.files[0].size;
-      const fileSizeInKB = (fileSize / 1024).toFixed(2);
-      setFileSize(fileSizeInKB);
+  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const selected = e.target.files?.[0];
+    setImportError(undefined);
+    if (!selected) {
+      setFile(undefined);
+      setFileName(undefined);
+      setFileSize(undefined);
+      return;
     }
+    setFile(selected);
+    setFileName(selected.name);
+    setFileSize((selected.size / 1024).toFixed(2));
   };
 
-  const uploadFile = () => {
-    if (file) {
-      sessionStorage.removeItem("currentSessionName");
-      sessionStorage.setItem("currentSession", file);
+  const uploadFile = async () => {
+    if (!file || busy.current) return;
+    busy.current = true;
+    setImporting(true);
+    setImportError(undefined);
+    try {
+      await stageImportedDump(file);
       publishCurrentSession();
       navigate("/graphView", { replace: true });
+    } catch (error) {
+      setImportError(
+        intl.formatMessage({
+          id: isStorageQuotaError(error)
+            ? "import_storage_quota"
+            : "import_failed",
+        }),
+      );
+    } finally {
+      busy.current = false;
+      setImporting(false);
     }
   };
 
@@ -81,17 +101,19 @@ export const ViewImportAtom = () => {
           </label>
         </div>
       </div>
-      <div className="collapse row" id="invalid-input-collapse">
-        <div className="col-10">
-          <div
-            className="alert alert-danger alert-dismissible fade show"
-            role="alert"
-            style={{ fontSize: "14px" }}
-          >
-            <FormattedMessage id="invalid_url_error_message" />
+      {importError && (
+        <div className="row">
+          <div className="col-10">
+            <div
+              className="alert alert-danger"
+              role="alert"
+              style={{ fontSize: "14px" }}
+            >
+              {importError}
+            </div>
           </div>
         </div>
-      </div>
+      )}
       <div className="row">
         <div
           className="col-12"
@@ -100,8 +122,8 @@ export const ViewImportAtom = () => {
           <button
             className="btn btn-primary btn-sm py-2 px-4"
             style={{ fontSize: "14px" }}
-            onClick={() => uploadFile()}
-            disabled={!file}
+            onClick={() => void uploadFile()}
+            disabled={!file || importing}
             data-testid="restore-upload-button"
           >
             <IconAtom

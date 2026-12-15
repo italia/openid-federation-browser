@@ -109,9 +109,10 @@ export const RestoreView = () => {
                   <div className="row justify-content-center">
                     <Button
                       action={() => {
-                        restoreSession(d.sessionName);
-                        publishCurrentSession();
-                        navigate("/graphView", { replace: true });
+                        void restoreSession(d.sessionName).then(() => {
+                          publishCurrentSession();
+                          navigate("/graphView", { replace: true });
+                        });
                       }}
                       text={intl.formatMessage({ id: "restore" })}
                       title={intl.formatMessage({ id: "load" })}

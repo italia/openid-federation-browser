@@ -8,6 +8,7 @@ import React, {
 import { LoggedError, LoggedErrorInput, loggedFromDetailLine } from "./errors";
 
 const STORAGE_KEY = "ofb.errorLog";
+const SUPPRESS_KEY = "ofb.suppressErrorDialog";
 const MAX_ERRORS = 100;
 const MAX_DETAIL = 8000;
 const DEDUPE_WINDOW_MS = 750;
@@ -46,11 +47,30 @@ const readLog = (): LoggedError[] => {
   }
 };
 
+const readDialogSuppressed = () => {
+  try {
+    return sessionStorage.getItem(SUPPRESS_KEY) === "1";
+  } catch {
+    return false;
+  }
+};
+
+const writeDialogSuppressed = (value: boolean) => {
+  try {
+    if (value) sessionStorage.setItem(SUPPRESS_KEY, "1");
+    else sessionStorage.removeItem(SUPPRESS_KEY);
+  } catch {
+    /* storage unavailable */
+  }
+};
+
 type ErrorLogValue = {
   errors: LoggedError[];
   record: (entries: LoggedErrorInput[]) => void;
   recordLines: (lines: string[] | undefined) => void;
   clear: () => void;
+  dialogSuppressed: boolean;
+  setDialogSuppressed: (value: boolean) => void;
 };
 
 const ErrorLogContext = createContext<ErrorLogValue | undefined>(undefined);
@@ -61,6 +81,8 @@ export const ErrorLogProvider = ({
   children: React.ReactNode;
 }) => {
   const [errors, setErrors] = useState<LoggedError[]>(readLog);
+  const [dialogSuppressed, setDialogSuppressedState] =
+    useState(readDialogSuppressed);
 
   const record = useCallback((entries: LoggedErrorInput[]) => {
     if (entries.length === 0) return;
@@ -104,6 +126,11 @@ export const ErrorLogProvider = ({
 
   const clear = useCallback(() => setErrors([]), []);
 
+  const setDialogSuppressed = useCallback((value: boolean) => {
+    writeDialogSuppressed(value);
+    setDialogSuppressedState(value);
+  }, []);
+
   useEffect(() => {
     try {
       sessionStorage.setItem(STORAGE_KEY, JSON.stringify(errors));
@@ -113,7 +140,16 @@ export const ErrorLogProvider = ({
   }, [errors]);
 
   return (
-    <ErrorLogContext.Provider value={{ errors, record, recordLines, clear }}>
+    <ErrorLogContext.Provider
+      value={{
+        errors,
+        record,
+        recordLines,
+        clear,
+        dialogSuppressed,
+        setDialogSuppressed,
+      }}
+    >
       {children}
     </ErrorLogContext.Provider>
   );

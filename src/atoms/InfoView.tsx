@@ -3,11 +3,11 @@ import { FormattedMessage } from "react-intl";
 
 export interface InfoViewProps {
   id: string;
-  infos: (string | number)[][];
+  infos: [string, React.ReactNode][];
 }
 
 export const InfoView = ({ id, infos }: InfoViewProps) => {
-  const toRow = (info: (string | number)[], index: number) => (
+  const toRow = (info: [string, React.ReactNode], index: number) => (
     <tr key={`${id}-info${index}`}>
       <th scope="row">{<FormattedMessage id={info[0].toString()} />}</th>
       <td>{info[1]}</td>

@@ -1,10 +1,15 @@
-import { SubordianteStatement, NodeInfo } from "../openid-federation/types";
+import {
+  SubordianteStatement,
+  NodeInfo,
+  EntityType,
+} from "../openid-federation/types";
 import { InternalGraphNode, InternalGraphEdge } from "reagraph";
 
 export interface GraphNode extends InternalGraphNode {
   id: string;
   label: string;
   info: NodeInfo;
+  entityType?: EntityType;
 }
 
 export interface GraphEdge extends InternalGraphEdge {

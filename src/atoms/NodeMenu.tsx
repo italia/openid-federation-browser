@@ -194,7 +194,7 @@ export const NodeMenuAtom = ({
     );
   }, [data]);
 
-  const displayedInfo = [
+  const displayedInfo: [string, React.ReactNode][] = [
     ["entity_id_label", data.info.ec.entity],
     ["federation_entity_type_label", data.info.type],
     ["immediate_subordinate_count_label", data.info.immDependants.length],
@@ -205,6 +205,19 @@ export const NodeMenuAtom = ({
     ["expiring_date_label", timestampToLocaleString(data.info.ec.payload.exp)],
     ["entity_type_label", getEntityTypes(data.info.ec.payload).join(", ")],
   ];
+
+  const logoUri = data.info.ec.payload.metadata?.federation_entity?.logo_uri;
+  if (logoUri) {
+    displayedInfo.push([
+      "logo",
+      <img
+        key="logo"
+        src={logoUri}
+        alt=""
+        style={{ maxHeight: "50px", maxWidth: "150px" }}
+      />,
+    ]);
+  }
 
   return (
     <>

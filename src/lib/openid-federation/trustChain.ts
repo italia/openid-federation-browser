@@ -17,24 +17,74 @@ import {
   TrustMark,
 } from "./types";
 import { cleanEntityID, sameEntity } from "../utils";
+import { entityStore } from "../entity-store";
 import { Graph, GraphEdge, GraphNode } from "../graph-data/types";
-import { genEdge, updateGraph } from "../graph-data/utils";
+import { fromNodeInfo, genEdge, updateGraph } from "../graph-data/utils";
 import { setEntityType } from "./utils";
-import { checkViewValidity } from "./utils";
-import Ajv from "ajv";
-import schema from "../graph-data/graph.schema.json";
-
-const schemaValidator = new Ajv().compile(schema);
-
+import {
+  createSerialQueue,
+  withDiscoveryRequest,
+  withDiscoveryTask,
+} from "./requestPool";
 const cors_proxy = import.meta.env.VITE_CORS_PROXY || "";
+
+/** A hung fetch keeps its pool slot only until this deadline. */
+export const DISCOVERY_REQUEST_TIMEOUT_MS = 20_000;
+
+export class DiscoveryTimeoutError extends Error {
+  constructor() {
+    super("Discovery request timed out");
+    this.name = "DiscoveryTimeoutError";
+  }
+}
+
+export const isAbortError = (thrown: unknown): boolean => {
+  if (!thrown || typeof thrown !== "object") return false;
+  const error = thrown as { name?: string; code?: string };
+  return (
+    error.name === "AbortError" ||
+    error.name === "CanceledError" ||
+    error.code === "ERR_CANCELED"
+  );
+};
+
+// The deadline aborts only this request. It is not a user stop: Stop still
+// arrives on the parent signal, and a timeout stays a normal failure so the
+// queue can release the slot and continue.
+const discoveryGet = (url: string, signal?: AbortSignal) =>
+  withDiscoveryRequest(async () => {
+    if (signal?.aborted) {
+      throw new DOMException("The operation was aborted.", "AbortError");
+    }
+
+    const timeout = new AbortController();
+    const timer = setTimeout(
+      () => timeout.abort(),
+      DISCOVERY_REQUEST_TIMEOUT_MS,
+    );
+    const onAbort = () => timeout.abort();
+    signal?.addEventListener("abort", onAbort);
+
+    try {
+      return await axios.get(cors_proxy + url, { signal: timeout.signal });
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      if (timeout.signal.aborted) throw new DiscoveryTimeoutError();
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    }
+  });
 
 const getSubordinateStatement = async (
   fetchEndpoint: string,
   sub: string,
   ec: EntityConfiguration,
+  signal?: AbortSignal,
 ): Promise<SubordianteStatement> => {
   const completeFetchEndpoint = `${fetchEndpoint}?sub=${sub}`;
-  const response = await axios.get(cors_proxy + completeFetchEndpoint);
+  const response = await discoveryGet(completeFetchEndpoint, signal);
   const payload = jose.decodeJwt(response.data) as SubordinateStatementPayload;
   const header = jose.decodeProtectedHeader(response.data) as JWTHeader;
 
@@ -58,11 +108,13 @@ const getSubordinateStatement = async (
 const getEntityConfigurations = async (
   subject: string,
   wellKnownEndpoint: string = ".well-known/openid-federation",
+  signal?: AbortSignal,
 ): Promise<EntityConfiguration> => {
   const subjectWellKnown = subject.endsWith("/") ? subject : subject + "/";
 
-  const { data: jwt } = await axios.get(
-    cors_proxy + subjectWellKnown + wellKnownEndpoint,
+  const { data: jwt } = await discoveryGet(
+    subjectWellKnown + wellKnownEndpoint,
+    signal,
   );
 
   const header = jose.decodeProtectedHeader(jwt) as JWTHeader;
@@ -87,11 +139,33 @@ const getEntityConfigurations = async (
   return ec;
 };
 
+export const fetchEdgeStatement = async (
+  parent: NodeInfo,
+  childId: string,
+  signal?: AbortSignal,
+): Promise<SubordianteStatement | undefined> => {
+  const endpoint =
+    parent.ec.payload?.metadata?.federation_entity?.federation_fetch_endpoint;
+  if (!endpoint) return undefined;
+  try {
+    return await getSubordinateStatement(endpoint, childId, parent.ec, signal);
+  } catch (error) {
+    if (isAbortError(error)) throw error;
+    console.error(error);
+    return undefined;
+  }
+};
+
 export const discoverNode = async (
   currenECUrl: string,
   graph: Graph = { nodes: [], edges: [] },
+  signal?: AbortSignal,
 ): Promise<Graph> => {
-  const currentNodeEC = await getEntityConfigurations(currenECUrl);
+  const currentNodeEC = await getEntityConfigurations(
+    currenECUrl,
+    ".well-known/openid-federation",
+    signal,
+  );
   const federationListEndpoint =
     currentNodeEC.payload.metadata?.federation_entity?.federation_list_endpoint;
 
@@ -102,7 +176,7 @@ export const discoverNode = async (
   };
 
   if (federationListEndpoint) {
-    const response = await axios.get(cors_proxy + federationListEndpoint);
+    const response = await discoveryGet(federationListEndpoint, signal);
     if (!Array.isArray(response.data))
       throw new Error("Invalid subordinate list response");
     currentNode.immDependants = response.data;
@@ -112,91 +186,48 @@ export const discoverNode = async (
     currentNode.trustMarks = await verifyDiscoveredTrustMarks(
       currentNodeEC,
       graph,
+      signal,
     );
   }
 
   setEntityType(currentNode);
 
-  const authority_hints = currentNode.ec.payload.authority_hints;
-
-  if (authority_hints) {
-    const existentParents = graph.nodes.filter((node) =>
-      authority_hints.some((ah) => sameEntity(ah, node.id)),
-    );
-
-    await Promise.all(
-      existentParents.map(async (parent) => {
-        const federationFetchEndpoint =
-          parent.info.ec.payload?.metadata?.federation_entity
-            ?.federation_fetch_endpoint;
-
-        if (federationFetchEndpoint) {
-          try {
-            const subordinateStatements = await getSubordinateStatement(
-              federationFetchEndpoint,
-              currenECUrl,
-              parent.info.ec,
-            );
-
-            currentNode.ec.subordinates[parent.info.ec.entity] =
-              subordinateStatements;
-          } catch (e) {
-            console.error(e);
-          }
-        }
-      }),
-    );
-  }
-
-  if (currentNode.immDependants.length > 0) {
-    const existentChildren = graph.nodes.filter((node) =>
-      currentNode.immDependants.some((dep) => sameEntity(dep, node.id)),
-    );
-
-    const federationFetchEndpoint =
-      currentNode.ec.payload?.metadata?.federation_entity
-        ?.federation_fetch_endpoint;
-
-    await Promise.all(
-      existentChildren.map(async (child) => {
-        if (federationFetchEndpoint) {
-          try {
-            const subordinateStatements = await getSubordinateStatement(
-              federationFetchEndpoint,
-              child.id,
-              currentNode.ec,
-            );
-
-            child.info.ec.subordinates[currentNode.ec.entity] =
-              subordinateStatements;
-          } catch (e) {
-            console.error(e);
-          }
-        }
-      }),
-    );
-  }
-
-  return updateGraph(currentNode, graph);
+  return fromNodeInfo(currentNode);
 };
 
 export const discoverNodes = async (
   entities: string[],
   graph: Graph = { nodes: [], edges: [] },
 ): Promise<{ graph: Graph; failed: { entity: string; error: Error }[] }> => {
-  let newGraph = graph;
   const failed: { entity: string; error: Error }[] = [];
+  const current: Graph = {
+    nodes: [...graph.nodes],
+    edges: [...graph.edges],
+  };
+  const byId = new Map(current.nodes.map((node) => [node.id, node]));
+  const merge = createSerialQueue();
 
-  for (const entity of entities) {
-    try {
-      newGraph = await discoverNode(entity, newGraph);
-    } catch (e) {
-      console.error(e);
-      failed.push({ entity, error: e as Error });
-    }
-  }
+  await Promise.all(
+    entities.map((entity) =>
+      withDiscoveryTask(async () => {
+        try {
+          const discovered = await discoverNode(entity, current);
+          await merge(() => {
+            for (const node of discovered.nodes) {
+              if (byId.has(node.id)) continue;
+              current.nodes.push(node);
+              byId.set(node.id, node);
+            }
+          });
+        } catch (e) {
+          console.error(e);
+          failed.push({ entity, error: e as Error });
+        }
+      }),
+    ),
+  );
 
-  return { graph: newGraph, failed };
+  return { graph: current, failed };
 };
 
 export const traverseUp = async (
@@ -204,21 +235,30 @@ export const traverseUp = async (
   child: NodeInfo | undefined = undefined,
   graph: Graph = { nodes: [], edges: [] },
 ): Promise<Graph> => {
-  const newGraph = await discoverNode(currenECUrl, graph);
-  const discoveredNode = newGraph.nodes.find((node) =>
-    sameEntity(node.id, currenECUrl),
-  );
+  const discovered = await discoverNode(currenECUrl, graph);
+  const discoveredNode =
+    discovered.nodes.find((node) => sameEntity(node.id, currenECUrl)) ??
+    discovered.nodes[0];
 
-  if (!discoveredNode) return newGraph;
+  if (!discoveredNode?.info) return graph;
 
-  if (child) newGraph.edges.push(genEdge(discoveredNode.info, child));
+  const merged = updateGraph(discoveredNode.info, graph);
+  if (child) {
+    const edge = genEdge(discoveredNode.info, child);
+    const exists = merged.edges.some(
+      (item) =>
+        sameEntity(item.source, edge.source) &&
+        sameEntity(item.target, edge.target),
+    );
+    if (!exists) merged.edges.push(edge);
+  }
 
   const authorityHints = discoveredNode.info.ec.payload?.authority_hints;
 
   if (authorityHints && authorityHints.length > 0)
-    return traverseUp(authorityHints[0], discoveredNode.info, newGraph);
+    return traverseUp(authorityHints[0], discoveredNode.info, merged);
 
-  return newGraph;
+  return merged;
 };
 
 type TrustMarkIdSource = {
@@ -256,20 +296,27 @@ const decodeTrustMark = (tm: Record<string, string>): TrustMark => {
   };
 };
 
-const issuerKeysFromGraph = (iss: string, graph: Graph) => {
-  const issuer = graph.nodes.find(
+const issuerKeysFromGraph = async (iss: string, graph: Graph) => {
+  const holder = graph.nodes.find(
     (node) =>
-      node.info.ec.valid &&
-      (sameEntity(node.id, iss) ||
-        sameEntity(node.info.ec.entity, iss) ||
-        sameEntity(node.info.ec.payload?.iss || "", iss)),
+      sameEntity(node.id, iss) ||
+      Boolean(
+        node.info?.ec &&
+          (sameEntity(node.info.ec.entity, iss) ||
+            sameEntity(node.info.ec.payload?.iss || "", iss)),
+      ),
   );
-  return issuer?.info.ec.payload.jwks?.keys ?? [];
+  const info = holder?.info?.ec
+    ? holder.info
+    : await entityStore.get(holder?.id || iss);
+  if (!info?.ec.valid) return [];
+  return info.ec.payload.jwks?.keys ?? [];
 };
 
 const verifyDiscoveredTrustMarks = async (
   ec: EntityConfiguration,
   graph: Graph,
+  signal?: AbortSignal,
 ): Promise<TrustMark[]> => {
   const marks = ec.payload.trust_marks || [];
   const verified: TrustMark[] = [];
@@ -277,7 +324,7 @@ const verifyDiscoveredTrustMarks = async (
   for (const raw of marks) {
     const tm = decodeTrustMark(raw);
     const iss = String(tm.payload.iss || "");
-    let keys = issuerKeysFromGraph(iss, graph);
+    let keys = await issuerKeysFromGraph(iss, graph);
 
     if (keys.length === 0 && sameEntity(iss, ec.entity) && ec.valid) {
       keys = ec.payload.jwks?.keys ?? [];
@@ -285,9 +332,14 @@ const verifyDiscoveredTrustMarks = async (
 
     if (keys.length === 0 && iss) {
       try {
-        const issuer = await getEntityConfigurations(iss);
+        const issuer = await getEntityConfigurations(
+          iss,
+          ".well-known/openid-federation",
+          signal,
+        );
         if (issuer.valid) keys = issuer.payload.jwks?.keys ?? [];
       } catch (error) {
+        if (isAbortError(error)) throw error;
         console.error(error);
       }
     }
@@ -299,34 +351,83 @@ const verifyDiscoveredTrustMarks = async (
   return verified;
 };
 
+const markUnverified = (
+  target: { valid: boolean; invalidReason?: string },
+  error: unknown,
+) => {
+  target.valid = false;
+  target.invalidReason =
+    error instanceof Error ? error.message : "Invalid entity";
+};
+
 const reverifyStaticGraph = async (graph: Graph): Promise<Graph> => {
   for (const node of graph.nodes) {
-    node.info.ec.valid = false;
-    node.info.ec.invalidReason = undefined;
-    await validateEntityConfiguration(node.info.ec);
+    const ec = node.info?.ec;
+    if (!ec) continue;
+    try {
+      ec.valid = false;
+      ec.invalidReason = undefined;
+      await validateEntityConfiguration(ec);
+    } catch (error) {
+      markUnverified(ec, error);
+    }
   }
 
   for (const node of graph.nodes) {
-    for (const tm of node.info.trustMarks || []) {
-      tm.valid = false;
-      tm.invalidReason = undefined;
-      await verifyTrustMark(
-        tm,
-        issuerKeysFromGraph(String(tm.payload?.iss || ""), graph),
-        node.info.ec.entity,
-      );
+    const info = node.info;
+    if (!info?.ec) continue;
+    const trustMarks = Array.isArray(info.trustMarks) ? info.trustMarks : [];
+    for (const tm of trustMarks) {
+      try {
+        tm.valid = false;
+        tm.invalidReason = undefined;
+        await verifyTrustMark(
+          tm,
+          await issuerKeysFromGraph(String(tm.payload?.iss || ""), graph),
+          info.ec.entity,
+        );
+      } catch (error) {
+        markUnverified(tm, error);
+      }
     }
 
-    for (const statement of Object.values(node.info.ec.subordinates || {})) {
+    const subordinates = info.ec.subordinates;
+    if (!subordinates || typeof subordinates !== "object") continue;
+    for (const statement of Object.values(subordinates)) {
+      if (!statement || typeof statement !== "object") continue;
+      try {
+        const superior = graph.nodes.find(
+          (candidate) =>
+            candidate.info?.ec?.valid &&
+            sameEntity(
+              candidate.info.ec.payload?.iss || candidate.id,
+              statement.payload?.iss || "",
+            ),
+        );
+        if (!superior?.info?.ec) {
+          statement.valid = false;
+          statement.invalidReason = "No key found";
+          continue;
+        }
+        await validateSubordinateStatement(
+          statement,
+          superior.info.ec,
+          statement.payload?.sub,
+        );
+      } catch (error) {
+        markUnverified(statement, error);
+      }
+    }
+  }
+
+  for (const edge of graph.edges) {
+    const statement = edge.subStatement;
+    if (!statement) continue;
+    try {
       const superior = graph.nodes.find(
-        (candidate) =>
-          candidate.info.ec.valid &&
-          sameEntity(
-            candidate.info.ec.payload?.iss || candidate.id,
-            statement.payload?.iss || "",
-          ),
+        (node) => node.info?.ec?.valid && sameEntity(node.id, edge.source),
       );
-      if (!superior) {
+      if (!superior?.info?.ec) {
         statement.valid = false;
         statement.invalidReason = "No key found";
         continue;
@@ -334,26 +435,11 @@ const reverifyStaticGraph = async (graph: Graph): Promise<Graph> => {
       await validateSubordinateStatement(
         statement,
         superior.info.ec,
-        statement.payload?.sub,
+        edge.target,
       );
+    } catch (error) {
+      markUnverified(statement, error);
     }
-  }
-
-  for (const edge of graph.edges) {
-    if (!edge.subStatement) continue;
-    const superior = graph.nodes.find(
-      (node) => node.info.ec.valid && sameEntity(node.id, edge.source),
-    );
-    if (!superior) {
-      edge.subStatement.valid = false;
-      edge.subStatement.invalidReason = "No key found";
-      continue;
-    }
-    await validateSubordinateStatement(
-      edge.subStatement,
-      superior.info.ec,
-      edge.target,
-    );
   }
 
   return graph;
@@ -428,10 +514,61 @@ export const exportView = (
   );
 };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const entryLabel = (value: unknown, index: number, kind: "node" | "edge") => {
+  if (isRecord(value)) {
+    if (typeof value.id === "string" && value.id.length > 0) return value.id;
+    if (typeof value.label === "string" && value.label.length > 0)
+      return value.label;
+    if (typeof value.source === "string" && typeof value.target === "string")
+      return `${value.source}-${value.target}`;
+  }
+  return `${kind} ${index + 1}`;
+};
+
+const importStaticView = async (
+  rawNodes: unknown[],
+  rawEdges: unknown[],
+): Promise<{ graph: Graph; errors: [string, Error][] }> => {
+  const errors: [string, Error][] = [];
+  const nodes: GraphNode[] = [];
+
+  rawNodes.forEach((raw, index) => {
+    if (!isRecord(raw) || typeof raw.id !== "string" || raw.id.length === 0) {
+      errors.push([
+        entryLabel(raw, index, "node"),
+        new Error("Invalid entity"),
+      ]);
+      return;
+    }
+    nodes.push(raw as unknown as GraphNode);
+  });
+
+  const edges: GraphEdge[] = [];
+  rawEdges.forEach((raw, index) => {
+    if (
+      !isRecord(raw) ||
+      typeof raw.source !== "string" ||
+      typeof raw.target !== "string"
+    ) {
+      errors.push([entryLabel(raw, index, "edge"), new Error("Invalid edge")]);
+      return;
+    }
+    edges.push(raw as unknown as GraphEdge);
+  });
+
+  return {
+    graph: await reverifyStaticGraph({ nodes, edges }),
+    errors,
+  };
+};
+
 export const importView = async (
   view: string,
 ): Promise<{ graph: Graph; errors: [string, Error][] }> => {
-  let parsed;
+  let parsed: unknown;
 
   try {
     parsed = JSON.parse(view);
@@ -439,28 +576,45 @@ export const importView = async (
     throw new Error("Not a valid JSON");
   }
 
+  if (!isRecord(parsed) || !Array.isArray(parsed.nodes))
+    throw new Error("Invalid view data");
   if (parsed.nodes.length === 0) throw new Error("Empty view data");
+  if (!Array.isArray(parsed.edges)) throw new Error("Invalid view data");
 
-  if (typeof parsed.nodes[0] === "object") {
-    const staticSchemaCheck = schemaValidator(parsed);
-    if (!staticSchemaCheck) {
-      throw new Error("Invalid view data");
+  if (parsed.nodes.some((node) => isRecord(node)))
+    return importStaticView(parsed.nodes, parsed.edges);
+
+  const errors: [string, Error][] = [];
+  const entityIds: string[] = [];
+  parsed.nodes.forEach((raw, index) => {
+    if (typeof raw !== "string" || raw.length === 0) {
+      errors.push([
+        entryLabel(raw, index, "node"),
+        new Error("Invalid entity"),
+      ]);
+      return;
     }
-    return { graph: await reverifyStaticGraph(parsed as Graph), errors: [] };
-  }
+    entityIds.push(raw);
+  });
 
-  parsed = parsed as {
-    nodes: string[];
-    edges: { source: string; target: string }[];
-  };
-
-  if (!checkViewValidity(parsed)) throw new Error("Invalid view data");
+  const viewEdges: { source: string; target: string }[] = [];
+  parsed.edges.forEach((raw, index) => {
+    if (
+      !isRecord(raw) ||
+      typeof raw.source !== "string" ||
+      typeof raw.target !== "string"
+    ) {
+      errors.push([entryLabel(raw, index, "edge"), new Error("Invalid edge")]);
+      return;
+    }
+    viewEdges.push({ source: raw.source, target: raw.target });
+  });
 
   const errorNodes: [string, Error][] = [];
   const newNodes: GraphNode[] = [];
 
   await Promise.all(
-    parsed.nodes.map(async (entity) => {
+    entityIds.map(async (entity) => {
       try {
         newNodes.push((await discoverNode(entity)).nodes[0]);
       } catch (e) {
@@ -471,7 +625,7 @@ export const importView = async (
 
   const newEdges: GraphEdge[] = (
     await Promise.all(
-      parsed.edges.map(async (edge) => {
+      viewEdges.map(async (edge) => {
         const parent = newNodes.find((node) =>
           sameEntity(node.id, edge.source),
         );
@@ -517,6 +671,6 @@ export const importView = async (
       nodes: newNodes,
       edges: newEdges,
     },
-    errors: errorNodes,
+    errors: [...errors, ...errorNodes],
   };
 };

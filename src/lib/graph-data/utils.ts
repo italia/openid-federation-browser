@@ -1,12 +1,26 @@
-import { NodeInfo } from "../openid-federation/types";
+import { NodeInfo, SubordianteStatement } from "../openid-federation/types";
 import { Graph, GraphNode, GraphEdge, EntityColor } from "./types";
 import { cleanEntityID, sameEntity } from "../utils";
+
+export const NEUTRAL_EDGE_FILL = "#c6c6c6";
+export const INVALID_EDGE_FILL = "#B8252A";
+
+/** A missing statement is neutral. Red is reserved for a statement that failed validation. */
+export const statementFill = (
+  statement: Pick<SubordianteStatement, "valid"> | undefined,
+): string =>
+  statement && !statement.valid ? INVALID_EDGE_FILL : NEUTRAL_EDGE_FILL;
+
+export const edgePairKey = (source: string, target: string): string =>
+  `${cleanEntityID(source)}\0${cleanEntityID(target)}`;
 
 export const genNode = (node: NodeInfo): GraphNode => {
   return {
     id: node.ec.entity,
     label: node.ec.entity,
     fill: EntityColor[node.type],
+    icon: node.ec.payload?.metadata?.federation_entity?.logo_uri,
+    entityType: node.type,
     info: node,
   } as GraphNode;
 };
@@ -18,18 +32,99 @@ export const genEdge = (parent: NodeInfo, child: NodeInfo): GraphEdge => {
     target: child.ec.entity,
     label: `${parent.ec.entity}->${child.ec.entity}`,
     subStatement: child.ec.subordinates[parent.ec.entity],
-    fill: "#c6c6c6",
+    fill: NEUTRAL_EDGE_FILL,
   };
 
-  if (!edge.subStatement) {
-    edge.fill = "#B8252A";
-  }
+  edge.fill = statementFill(edge.subStatement);
 
   return edge as GraphEdge;
 };
 
+/** The node that was open when a discovery was queued. */
+export type DiscoveryOrigin = {
+  originId: string;
+  /** The open node is the parent. Authority-hint loads set this false. */
+  originIsParent: boolean;
+};
+
+/** An edge whose ends are the node ids already in the graph. */
+export const edgeBetween = (parent: GraphNode, child: GraphNode): GraphEdge => {
+  const detailed =
+    parent.info?.ec && child.info?.ec
+      ? genEdge(parent.info, child.info)
+      : undefined;
+  return {
+    id: `${parent.id}-${child.id}`,
+    source: parent.id,
+    target: child.id,
+    label: `${parent.id}->${child.id}`,
+    fill: detailed?.fill ?? NEUTRAL_EDGE_FILL,
+    subStatement: detailed?.subStatement,
+  } as GraphEdge;
+};
+
+const nodeWithInfo = (nodes: GraphNode[], id: string): GraphNode | undefined =>
+  nodes.find((node) => sameEntity(node.id, id) && node.info?.ec);
+
+/**
+ * Adds the discovered entity once, then the edge to the node that queued it.
+ * Payloads may already have been dropped; the edge still uses the node ids.
+ */
+export const linkDiscovery = (
+  current: Graph,
+  discovered: Graph,
+  discovery: string,
+  origin: DiscoveryOrigin | undefined,
+  byId?: Map<string, GraphNode>,
+  linked?: Set<string>,
+): Graph => {
+  const index =
+    byId ??
+    new Map(current.nodes.map((node) => [cleanEntityID(node.id), node]));
+  for (const node of discovered.nodes) {
+    const key = cleanEntityID(node.id);
+    if (index.has(key)) continue;
+    current.nodes.push(node);
+    index.set(key, node);
+  }
+
+  const discoveredNode = index.get(cleanEntityID(discovery));
+  const originNode = origin
+    ? index.get(cleanEntityID(origin.originId))
+    : undefined;
+  if (!discoveredNode || !origin || !originNode) return current;
+  if (sameEntity(discoveredNode.id, originNode.id)) return current;
+
+  if (discoveredNode.info)
+    discoveredNode.info.istanciatedFrom = origin.originId;
+
+  const parent = origin.originIsParent ? originNode : discoveredNode;
+  const child = origin.originIsParent ? discoveredNode : originNode;
+  const pairs =
+    linked ??
+    new Set(current.edges.map((edge) => edgePairKey(edge.source, edge.target)));
+  const pair = edgePairKey(parent.id, child.id);
+  if (pairs.has(pair)) return current;
+
+  const parentInfo = parent.info?.ec
+    ? parent
+    : nodeWithInfo(discovered.nodes, parent.id);
+  const childInfo = child.info?.ec
+    ? child
+    : nodeWithInfo(discovered.nodes, child.id);
+  const edge = edgeBetween(
+    { ...parent, info: parentInfo?.info ?? parent.info },
+    { ...child, info: childInfo?.info ?? child.info },
+  );
+  current.edges.push(edge);
+  pairs.add(pair);
+  return current;
+};
+
 export const updateGraph = (node: NodeInfo, graph: Graph): Graph => {
-  const alreadyExists = graph.nodes.find((n) => n.id === node.ec.entity);
+  const alreadyExists = graph.nodes.find((n) =>
+    sameEntity(n.id, node.ec.entity),
+  );
 
   if (alreadyExists) return graph;
 

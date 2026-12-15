@@ -93,6 +93,7 @@ jobs:
       - name: rename
         run: |
           mv ./build ./html/$BRANCH_NAME
+          cp ./scripts/gh-pages-404.html ./html/404.html
 
       - name: Show folders
         run: ls -al

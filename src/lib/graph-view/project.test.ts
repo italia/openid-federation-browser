@@ -1,0 +1,69 @@
+import { describe, expect, it } from "vitest";
+import { GraphEdge, GraphNode } from "../graph-data/types";
+import { EntityType } from "../openid-federation/types";
+import {
+  clusteringActive,
+  hasCollapsedChildren,
+  isClusterParent,
+  projectVisible,
+} from "./project";
+
+const node = (id: string, type: EntityType): GraphNode =>
+  ({
+    id,
+    label: id,
+    fill: "#000",
+    entityType: type,
+  }) as GraphNode;
+
+const edge = (source: string, target: string): GraphEdge =>
+  ({
+    id: `${source}-${target}`,
+    source,
+    target,
+    label: `${source}-${target}`,
+  }) as GraphEdge;
+
+describe("projectVisible", () => {
+  it("keeps a small graph fully visible", () => {
+    const nodes = [
+      node("anchor", EntityType.Anchor),
+      node("leaf", EntityType.Leaf),
+    ];
+    const edges = [edge("anchor", "leaf")];
+    const view = projectVisible(nodes, edges, {
+      expanded: [],
+      logos: false,
+      showLabels: true,
+    });
+    expect(view.nodes.map((item) => item.id)).toEqual(["anchor", "leaf"]);
+    expect(clusteringActive(nodes, edges)).toBe(false);
+  });
+
+  it("collapses children of an intermediate once the graph is large", () => {
+    const anchor = node("anchor", EntityType.Anchor);
+    const leaves = Array.from({ length: 40 }, (_, index) =>
+      node(`leaf-${index}`, EntityType.Leaf),
+    );
+    const nodes = [anchor, ...leaves];
+    const edges = leaves.map((leaf) => edge("anchor", leaf.id));
+    const collapsed = projectVisible(nodes, edges, {
+      expanded: [],
+      logos: false,
+      showLabels: true,
+    });
+    expect(collapsed.nodes.map((item) => item.id)).toEqual(["anchor"]);
+    expect(collapsed.nodes[0].label).toContain("(40)");
+    expect(hasCollapsedChildren(nodes, edges, "anchor", [])).toBe(true);
+    expect(isClusterParent(nodes, edges, "anchor")).toBe(true);
+    expect(isClusterParent(nodes, edges, "leaf-0")).toBe(false);
+    expect(clusteringActive(nodes, edges)).toBe(true);
+
+    const opened = projectVisible(nodes, edges, {
+      expanded: ["anchor"],
+      logos: false,
+      showLabels: true,
+    });
+    expect(opened.nodes).toHaveLength(41);
+  });
+});
