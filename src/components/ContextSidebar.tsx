@@ -303,7 +303,7 @@ export const ContextSideBar = () => {
         className={`${styles.dock} ${popped ? styles.dockNotice : ""} ${
           dragging ? styles.resizing : ""
         }`}
-        style={{ width }}
+        style={popped ? undefined : { width }}
         hidden={!sidebarVisible}
       >
         {popped && (
@@ -314,23 +314,30 @@ export const ContextSideBar = () => {
             <div className={styles.noticeActions}>
               <button
                 type="button"
-                className="btn btn-primary btn-sm"
+                className="btn btn-icon btn-sm"
+                aria-label={intl.formatMessage({ id: "dock_inspection" })}
+                title={intl.formatMessage({ id: "dock_inspection" })}
+                data-testid="dock-inspection-notice"
                 onClick={dock}
               >
-                <FormattedMessage id="dock_inspection" />
+                <IconAtom iconID="#it-minimize" className="icon-sm" />
               </button>
               <button
                 type="button"
-                className="btn btn-outline-secondary btn-sm"
+                className="btn btn-icon btn-sm"
+                aria-label={intl.formatMessage({
+                  id: "close_inspection",
+                })}
+                title={intl.formatMessage({ id: "close_inspection" })}
                 onClick={closeSidebar}
               >
-                <FormattedMessage id="close_inspection" />
+                <IconAtom iconID="#it-close" className="icon-sm" />
               </button>
             </div>
           </div>
         )}
         <div ref={setSlot} className={styles.slot} />
-        {sidebarVisible && (
+        {sidebarVisible && !popped && (
           <div
             className={styles.resizer}
             role="separator"

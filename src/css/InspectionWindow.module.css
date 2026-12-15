@@ -20,8 +20,13 @@
 
 .dockNotice {
   height: auto;
-  overflow: visible;
+  width: max-content;
+  max-width: 11.5rem;
+  overflow: hidden;
   background: #fff;
+  border: 1px solid #d9dadb;
+  border-top: 3px solid #0066cc;
+  box-shadow: 2px 2px 8px rgba(23, 50, 77, 0.12);
 }
 
 .slot {
@@ -304,19 +309,30 @@
 }
 
 .notice {
-  padding: 0.85rem 1rem 1rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  padding: 0.4rem 0.5rem 0.35rem;
   background: #fff;
-  border-top: 4px solid #0066cc;
 }
 
 .notice p {
-  margin: 0 0 0.75rem;
+  margin: 0;
   color: #17324d;
+  font-size: 0.75rem;
   font-weight: 600;
+  line-height: 1.25;
 }
 
 .noticeActions {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
+  flex-direction: row;
+  gap: 0.15rem;
+}
+
+.noticeActions :global(.btn) {
+  color: #0066cc;
+  padding: 0.1rem;
+  line-height: 1;
 }
