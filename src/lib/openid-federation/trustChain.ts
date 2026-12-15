@@ -221,17 +221,26 @@ export const traverseUp = async (
   return newGraph;
 };
 
-const TRUST_MARK_ID_KEYS = ["id", "trust_mark_type", "trust_mark_id"] as const;
+type TrustMarkIdSource = {
+  id?: unknown;
+  trust_mark_type?: unknown;
+  trust_mark_id?: unknown;
+  [key: string]: unknown;
+};
+
+const nonEmptyString = (value: unknown) =>
+  typeof value === "string" && value.length > 0 ? value : undefined;
 
 export const trustMarkIdentifier = (
-  ...sources: Array<Record<string, unknown> | undefined>
+  ...sources: Array<TrustMarkIdSource | undefined>
 ): string => {
   for (const source of sources) {
     if (!source) continue;
-    for (const key of TRUST_MARK_ID_KEYS) {
-      const value = source[key];
-      if (typeof value === "string" && value.length > 0) return value;
-    }
+    const value =
+      nonEmptyString(source.id) ??
+      nonEmptyString(source.trust_mark_type) ??
+      nonEmptyString(source.trust_mark_id);
+    if (value) return value;
   }
   return "";
 };
