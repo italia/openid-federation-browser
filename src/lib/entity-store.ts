@@ -1,8 +1,5 @@
 import { Graph, GraphEdge, GraphNode } from "./graph-data/types";
-import {
-  SessionIndexEdge,
-  SessionIndexNode,
-} from "./graph-view/types";
+import { SessionIndexEdge, SessionIndexNode } from "./graph-view/types";
 import { DISCOVERY_CONCURRENCY } from "./openid-federation/requestPool";
 import { NodeInfo, SubordianteStatement } from "./openid-federation/types";
 import { cleanEntityID } from "./utils";
@@ -391,9 +388,7 @@ export class EntityStore {
         return info ? { ...node, info } : node;
       }),
     );
-    const byId = new Map(
-      nodes.map((node) => [cleanEntityID(node.id), node]),
-    );
+    const byId = new Map(nodes.map((node) => [cleanEntityID(node.id), node]));
     const edges: GraphEdge[] = await Promise.all(
       graph.edges.map(async (edge) => {
         if (edge.subStatement) return edge;

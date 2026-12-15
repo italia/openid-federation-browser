@@ -709,12 +709,21 @@ export const GraphSessionProvider = ({
           }
           const statement = await loadEdgeStatement(edge);
           return statement
-            ? { ...edge, subStatement: statement, fill: statementFill(statement) }
+            ? {
+                ...edge,
+                subStatement: statement,
+                fill: statementFill(statement),
+              }
             : edge;
         }),
       );
       if (!cancelled)
-        setTc(evaluateTrustChain({ nodes: full.nodes, edges: nextEdges }, selections));
+        setTc(
+          evaluateTrustChain(
+            { nodes: full.nodes, edges: nextEdges },
+            selections,
+          ),
+        );
     })();
     return () => {
       cancelled = true;

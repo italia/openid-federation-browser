@@ -102,9 +102,7 @@ export const linkDiscovery = (
   const child = origin.originIsParent ? discoveredNode : originNode;
   const pairs =
     linked ??
-    new Set(
-      current.edges.map((edge) => edgePairKey(edge.source, edge.target)),
-    );
+    new Set(current.edges.map((edge) => edgePairKey(edge.source, edge.target)));
   const pair = edgePairKey(parent.id, child.id);
   if (pairs.has(pair)) return current;
 
