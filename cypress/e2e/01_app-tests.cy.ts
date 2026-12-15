@@ -68,7 +68,7 @@ describe("Openid Federation Browser spec", () => {
 
     cy.get("canvas", { timeout: 10000 }).first().should("be.visible");
     cy.get('[data-testid="show-logos-button"]').should("exist");
-    cy.get('[data-testid="view-engine-select"]').should("have.value", "sigma");
+    cy.get('[data-testid="view-engine-select"]').should("have.value", "reagraph");
     cy.get('[data-testid="space-nodes-button"]').should("exist");
     cy.get('[data-testid="shrink-nodes-button"]').should("exist");
     cy.get('[data-testid="center-view-button"]').should("exist");

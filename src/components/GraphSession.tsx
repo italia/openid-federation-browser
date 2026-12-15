@@ -53,7 +53,11 @@ import {
 import { discoveryCounts } from "../lib/discoveryCounts";
 import { useDiscoveryProgress } from "../lib/discoveryProgress";
 import { refreshPageMeter, setLoadedEntities } from "../lib/pageMeter";
-import { GraphViewportHandle, ViewEngineId } from "../lib/graph-view/types";
+import {
+  DEFAULT_VIEW_ENGINE,
+  GraphViewportHandle,
+  ViewEngineId,
+} from "../lib/graph-view/types";
 import { LiveGraph, PUBLISH_MS } from "../lib/graph-view/liveGraph";
 import { indexToGraph, isSessionIndex } from "../lib/graph-view/session";
 import {
@@ -166,7 +170,7 @@ export const GraphSessionProvider = ({
   const [engine, setEngineState] = useState<ViewEngineId>(() => {
     const stored = localStorage.getItem("view-engine");
     if (stored === "reagraph" || stored === "sigma") return stored;
-    return "sigma";
+    return DEFAULT_VIEW_ENGINE;
   });
   const [expanded, setExpanded] = useState<string[]>([]);
   const [reloadId, setReloadId] = useState(0);

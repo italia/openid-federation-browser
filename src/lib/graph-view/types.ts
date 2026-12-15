@@ -2,9 +2,11 @@ import { EntityType } from "../openid-federation/types";
 
 export type ViewEngineId = "sigma" | "reagraph";
 
+export const DEFAULT_VIEW_ENGINE: ViewEngineId = "reagraph";
+
 export const VIEW_ENGINES: { id: ViewEngineId; label: string }[] = [
-  { id: "sigma", label: "sigma" },
   { id: "reagraph", label: "Three.js (legacy)" },
+  { id: "sigma", label: "sigma" },
 ];
 
 export interface ViewNode {
