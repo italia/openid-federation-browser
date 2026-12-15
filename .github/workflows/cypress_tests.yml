@@ -1,8 +1,11 @@
 name: Cypress tests
 
 on:
+  # Push is limited to main. A commit on an open pull request already starts
+  # this workflow through pull_request; listing other branches under push as
+  # well would run it a second time for the same commit.
   push:
-    branches: ["**"]
+    branches: ["main"]
   pull_request:
     branches: ["**"]
 

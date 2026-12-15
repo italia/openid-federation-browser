@@ -17,6 +17,7 @@ const ALLOWED_IDENTICAL_KEYS = new Set([
   "entity_id_label",
   "export_tc",
   "discovery",
+  "error_console_source_discovery",
   "trust_mark_id_placeholder",
   "subordinate_placeholder",
 ]);

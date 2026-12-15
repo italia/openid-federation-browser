@@ -1,6 +1,9 @@
 name: gh-pages
 
 on:
+  # Push is limited to main. A commit on an open pull request already starts
+  # this workflow through pull_request; listing other branches under push as
+  # well would run it a second time for the same commit.
   pull_request:
     branches: ["main"]
   push:
@@ -9,7 +12,7 @@ on:
       - CONTRIBUTING.md
       - LICENSE.md
       - .gitignore
-    branches: ["*"]
+    branches: ["main"]
   release:
     types:
       - created
