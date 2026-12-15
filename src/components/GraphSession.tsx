@@ -26,6 +26,7 @@ import { Graph, GraphEdge, GraphNode } from "../lib/graph-data/types";
 import {
   DiscoveryOrigin,
   edgeBetween,
+  isEdge,
   linkDiscovery,
   removeEntities as _removeEntities,
   statementFill,
@@ -49,6 +50,7 @@ import {
   readHeap,
   watchAction,
 } from "../lib/memoryWatch";
+import { discoveryCounts } from "../lib/discoveryCounts";
 import { useDiscoveryProgress } from "../lib/discoveryProgress";
 import { refreshPageMeter, setLoadedEntities } from "../lib/pageMeter";
 import { GraphViewportHandle, ViewEngineId } from "../lib/graph-view/types";
@@ -203,8 +205,9 @@ export const GraphSessionProvider = ({
   const activeWorkersRef = useRef(0);
   const discoveryGeneration = useRef(0);
   const discoveryAbort = useRef(new AbortController());
-  const progressRef = useRef({ done: 0, total: 0 });
   const stopDiscoveryRef = useRef<() => void>(() => {});
+  const openNodeMenuRef = useRef<(nodeId: string) => void>(() => undefined);
+  const openEdgeMenuRef = useRef<(edgeId: string) => void>(() => undefined);
   const { setRun: setDiscoveryRun } = useDiscoveryProgress();
   const pumpGraphRef = useRef<Graph | undefined>(undefined);
   const flushTimer = useRef<number | undefined>(undefined);
@@ -224,9 +227,9 @@ export const GraphSessionProvider = ({
   // Bumped on every open and on close, so a fetch started earlier cannot show
   // the window after the user has dismissed it.
   const inspectionRequest = useRef(0);
-  // The query string present at close. Graph updates reuse it until the router
-  // drops node/edge, and those updates must not open the window again.
-  const dismissedSearch = useRef<string | null>(null);
+  // Node or edge the user closed. Graph updates must not open it again.
+  // Cleared only when the URL asks for a different target, or the user opens one.
+  const suppressedTarget = useRef<string | null>(null);
   const { record, recordLines, dialogSuppressed } = useErrorLog();
   const dialogSuppressedRef = useRef(dialogSuppressed);
   dialogSuppressedRef.current = dialogSuppressed;
@@ -242,11 +245,28 @@ export const GraphSessionProvider = ({
     }
   };
 
+  const publishProgress = () => {
+    const loaded = liveRef.current.graph.nodes.length;
+    setLoadedEntities(loaded);
+    const pending = queueRef.current.length + inFlightRef.current.size;
+    const counts = discoveryCounts(loaded, pending);
+    if (!counts) {
+      setDiscoveryRun(null);
+      return;
+    }
+    setDiscoveryRun({
+      done: counts.done,
+      total: counts.total,
+      stop: () => stopDiscoveryRef.current(),
+    });
+  };
+
   const showGraph = () => {
     const graph = liveRef.current.graph;
     graphRef.current = graph;
     setNodes(graph.nodes.slice());
     setEdges(graph.edges.slice());
+    publishProgress();
   };
 
   const publishWrite = (generation: number) => {
@@ -447,20 +467,6 @@ export const GraphSessionProvider = ({
     });
   };
 
-  const publishProgress = () => {
-    const { done, total } = progressRef.current;
-    if (total <= 0 || done >= total) {
-      progressRef.current = { done: 0, total: 0 };
-      setDiscoveryRun(null);
-      return;
-    }
-    setDiscoveryRun({
-      done,
-      total,
-      stop: () => stopDiscoveryRef.current(),
-    });
-  };
-
   const enqueueDiscovery = (ids: string[]) => {
     if (!mayEnqueueDiscovery(memoryBlockedRef.current)) {
       memoryPausedRef.current = true;
@@ -480,10 +486,6 @@ export const GraphSessionProvider = ({
         });
       }
     }
-    progressRef.current = {
-      done: progressRef.current.done,
-      total: progressRef.current.total + fresh.length,
-    };
     queueRef.current.push(...fresh);
     setPumpEpoch((epoch) => epoch + 1);
     publishProgress();
@@ -507,17 +509,47 @@ export const GraphSessionProvider = ({
   const inspectionStillOpen = (request: number) =>
     request === inspectionRequest.current;
 
+  const inspectionTarget = (search: string) => {
+    const params = new URLSearchParams(search);
+    const node = params.get("node");
+    if (node) return `node:${node}`;
+    const edge = params.get("edge");
+    if (edge) return `edge:${edge}`;
+    return null;
+  };
+
+  const sameInspectionTarget = (left: string, right: string) => {
+    if (left === right) return true;
+    if (left.startsWith("node:") && right.startsWith("node:"))
+      return sameEntity(left.slice(5), right.slice(5));
+    return false;
+  };
+
   const dismissInspection = () => {
     inspectionRequest.current += 1;
-    dismissedSearch.current = location.search;
-    const next = new URLSearchParams(location.search);
-    if (!next.has("node") && !next.has("edge")) return;
-    next.delete("node");
-    next.delete("edge");
-    setSearchParams(next, { replace: true });
+    const menu = menuRef.current;
+    const openTarget = menu
+      ? `${isEdge(menu) ? "edge" : "node"}:${menu.id}`
+      : null;
+    suppressedTarget.current =
+      openTarget ?? inspectionTarget(location.search) ?? "";
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.delete("node");
+        next.delete("edge");
+        return next;
+      },
+      { replace: true },
+    );
+  };
+
+  const allowInspection = () => {
+    suppressedTarget.current = null;
   };
 
   const onSelection = (node: string) => {
+    allowInspection();
     setHighlighting(true);
     setActives([cleanEntityID(node)]);
     setSelections([cleanEntityID(node)]);
@@ -557,6 +589,7 @@ export const GraphSessionProvider = ({
       setSidebarVisible(true);
     });
   };
+  openNodeMenuRef.current = openNodeMenu;
 
   const loadEdgeStatement = async (edge: GraphEdge) => {
     const cached = await entityStore.getStatement(edge.id);
@@ -589,6 +622,7 @@ export const GraphSessionProvider = ({
       setSidebarVisible(true);
     });
   };
+  openEdgeMenuRef.current = openEdgeMenu;
 
   const toggleNodeSelection = (nodeId: string) => {
     if (selections.includes(nodeId)) {
@@ -615,7 +649,6 @@ export const GraphSessionProvider = ({
     discoveryOrigins.current.clear();
     pumpGraphRef.current = undefined;
     queueRef.current = [];
-    progressRef.current = { done: 0, total: 0 };
     setDiscoveryRun(null);
     setPumpEpoch((epoch) => epoch + 1);
   };
@@ -623,6 +656,7 @@ export const GraphSessionProvider = ({
     for (const id of queueRef.current) liveRef.current.forgetQueued(id);
     for (const id of inFlightRef.current) liveRef.current.forgetQueued(id);
     resetDiscovery();
+    publishProgress();
   };
 
   const closeSidebar = () => {
@@ -665,26 +699,31 @@ export const GraphSessionProvider = ({
     sessionStorage.removeItem(TRUST_ANCHOR_URL_KEY);
     sessionStorage.removeItem(PENDING_ADDITION_KEY);
     viewportRef.current?.reset();
+    publishProgress();
   };
 
   useEffect(() => {
     if (location.pathname !== "/graphView") return;
-    if (dismissedSearch.current === location.search) return;
-    dismissedSearch.current = null;
-    const reqQuery = location.search.replace("?", "").split("&");
-    const node = reqQuery.find((q) => q.startsWith("node="));
-    if (node) {
-      const nodeId = decodeURIComponent(node.split("=")[1]);
+    const target = inspectionTarget(location.search);
+    const suppressed = suppressedTarget.current;
+    if (suppressed !== null) {
+      // Clearing the query is part of closing. Keep the dismissal until the
+      // URL names a different entity, or the user opens one.
+      if (target === null || sameInspectionTarget(target, suppressed)) return;
+      suppressedTarget.current = null;
+    }
+    if (!target) return;
+    if (target.startsWith("node:")) {
+      const nodeId = target.slice("node:".length);
       const open = menuRef.current as GraphNode | undefined;
-      if (!open?.info || !sameEntity(open.id, nodeId)) openNodeMenu(nodeId);
+      if (!open?.info || !sameEntity(open.id, nodeId))
+        openNodeMenuRef.current(nodeId);
+      return;
     }
-    const edge = reqQuery.find((q) => q.startsWith("edge="));
-    if (edge) {
-      const edgeId = decodeURIComponent(edge.split("=")[1]);
-      const open = menuRef.current as GraphEdge | undefined;
-      if (!open || !("source" in open) || open.id !== edgeId)
-        openEdgeMenu(edgeId);
-    }
+    const edgeId = target.slice("edge:".length);
+    const open = menuRef.current as GraphEdge | undefined;
+    if (!open || !("source" in open) || open.id !== edgeId)
+      openEdgeMenuRef.current(edgeId);
   }, [location, nodes, edges]);
 
   useEffect(() => {
@@ -878,10 +917,6 @@ export const GraphSessionProvider = ({
     inFlightRef.current.delete(discovery);
     liveRef.current.forgetQueued(discovery);
     activeWorkersRef.current = Math.max(0, activeWorkersRef.current - 1);
-    progressRef.current = {
-      done: progressRef.current.done + 1,
-      total: progressRef.current.total,
-    };
     discoveryOrigins.current.delete(discovery);
     setPumpEpoch((epoch) => epoch + 1);
     publishProgress();
@@ -992,10 +1027,6 @@ export const GraphSessionProvider = ({
     // it for every closure change would discover the same entity twice.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pumpEpoch, memoryGate]);
-
-  useEffect(() => {
-    setLoadedEntities(nodes.length);
-  }, [nodes.length]);
 
   useEffect(() => () => setLoadedEntities(0), []);
 
@@ -1139,10 +1170,12 @@ export const GraphSessionProvider = ({
     },
     isValidUrl,
     openNodeMenu: (nodeId: string) => {
+      allowInspection();
       setSearchParams({ node: nodeId });
       openNodeMenu(nodeId);
     },
     openEdgeMenu: (edgeId: string) => {
+      allowInspection();
       setSearchParams({ edge: edgeId });
       openEdgeMenu(edgeId);
     },
