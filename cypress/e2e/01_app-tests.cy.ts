@@ -163,7 +163,19 @@ describe("Openid Federation Browser spec", () => {
       '[data-testid="entity-configuration-checks-schema-validation-table-payload"]',
     )
       .scrollIntoView()
-      .should("contain", "Payload schema");
+      .should("contain", "Valid Payload schema");
+    cy.get('[data-testid="entity-configuration-schema-select"]').select(
+      "oidc-spid-cie",
+    );
+    cy.get(
+      '[data-testid="entity-configuration-checks-schema-validation-table-payload"]',
+    ).should("contain", "Invalid Payload schema");
+    cy.get('[data-testid="entity-configuration-schema-select"]').select(
+      "openid-federation-1.0",
+    );
+    cy.get(
+      '[data-testid="entity-configuration-checks-schema-validation-table-payload"]',
+    ).should("contain", "Valid Payload schema");
     cy.get(
       '[data-testid="entity-configuration-checks-schema-validation-table-header"]',
     ).should("contain", "Header schema");

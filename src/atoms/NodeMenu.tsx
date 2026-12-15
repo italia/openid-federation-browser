@@ -369,7 +369,9 @@ export const NodeMenuAtom = ({
                   validationFn={validateEC}
                   headerValidationFn={validateHeaderEntityConfiguration}
                   schemaUrl={selectedSchema?.url}
-                  headerSchemaUrl={`${import.meta.env.VITE_ENTITY_HEADER_SCHEMA}`}
+                  headerSchemaUrl={
+                    import.meta.env.VITE_ENTITY_HEADER_SCHEMA || undefined
+                  }
                 />
               </div>
             }
