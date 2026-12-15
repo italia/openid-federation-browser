@@ -17,6 +17,7 @@ import {
   TrustMark,
 } from "./types";
 import { cleanEntityID, sameEntity } from "../utils";
+import { entityStore } from "../entity-store";
 import { Graph, GraphEdge, GraphNode } from "../graph-data/types";
 import { genEdge, updateGraph } from "../graph-data/utils";
 import { setEntityType } from "./utils";
@@ -33,6 +34,16 @@ const schemaValidator = new Ajv().compile(schema);
 
 const cors_proxy = import.meta.env.VITE_CORS_PROXY || "";
 
+/** A hung fetch keeps its pool slot only until this deadline. */
+export const DISCOVERY_REQUEST_TIMEOUT_MS = 20_000;
+
+export class DiscoveryTimeoutError extends Error {
+  constructor() {
+    super("Discovery request timed out");
+    this.name = "DiscoveryTimeoutError";
+  }
+}
+
 export const isAbortError = (thrown: unknown): boolean => {
   if (!thrown || typeof thrown !== "object") return false;
   const error = thrown as { name?: string; code?: string };
@@ -43,6 +54,35 @@ export const isAbortError = (thrown: unknown): boolean => {
   );
 };
 
+// The deadline aborts only this request. It is not a user stop: Stop still
+// arrives on the parent signal, and a timeout stays a normal failure so the
+// queue can release the slot and continue.
+const discoveryGet = (url: string, signal?: AbortSignal) =>
+  withDiscoveryRequest(async () => {
+    if (signal?.aborted) {
+      throw new DOMException("The operation was aborted.", "AbortError");
+    }
+
+    const timeout = new AbortController();
+    const timer = setTimeout(
+      () => timeout.abort(),
+      DISCOVERY_REQUEST_TIMEOUT_MS,
+    );
+    const onAbort = () => timeout.abort();
+    signal?.addEventListener("abort", onAbort);
+
+    try {
+      return await axios.get(cors_proxy + url, { signal: timeout.signal });
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      if (timeout.signal.aborted) throw new DiscoveryTimeoutError();
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    }
+  });
+
 const getSubordinateStatement = async (
   fetchEndpoint: string,
   sub: string,
@@ -50,9 +90,7 @@ const getSubordinateStatement = async (
   signal?: AbortSignal,
 ): Promise<SubordianteStatement> => {
   const completeFetchEndpoint = `${fetchEndpoint}?sub=${sub}`;
-  const response = await withDiscoveryRequest(() =>
-    axios.get(cors_proxy + completeFetchEndpoint, { signal }),
-  );
+  const response = await discoveryGet(completeFetchEndpoint, signal);
   const payload = jose.decodeJwt(response.data) as SubordinateStatementPayload;
   const header = jose.decodeProtectedHeader(response.data) as JWTHeader;
 
@@ -80,8 +118,9 @@ const getEntityConfigurations = async (
 ): Promise<EntityConfiguration> => {
   const subjectWellKnown = subject.endsWith("/") ? subject : subject + "/";
 
-  const { data: jwt } = await withDiscoveryRequest(() =>
-    axios.get(cors_proxy + subjectWellKnown + wellKnownEndpoint, { signal }),
+  const { data: jwt } = await discoveryGet(
+    subjectWellKnown + wellKnownEndpoint,
+    signal,
   );
 
   const header = jose.decodeProtectedHeader(jwt) as JWTHeader;
@@ -106,6 +145,14 @@ const getEntityConfigurations = async (
   return ec;
 };
 
+const attachedInfo = async (node: GraphNode): Promise<NodeInfo | undefined> => {
+  if (node.info?.ec) return node.info;
+  const stored = await entityStore.get(node.id);
+  if (!stored?.ec) return undefined;
+  node.info = stored;
+  return stored;
+};
+
 export const discoverNode = async (
   currenECUrl: string,
   graph: Graph = { nodes: [], edges: [] },
@@ -126,9 +173,7 @@ export const discoverNode = async (
   };
 
   if (federationListEndpoint) {
-    const response = await withDiscoveryRequest(() =>
-      axios.get(cors_proxy + federationListEndpoint, { signal }),
-    );
+    const response = await discoveryGet(federationListEndpoint, signal);
     if (!Array.isArray(response.data))
       throw new Error("Invalid subordinate list response");
     currentNode.immDependants = response.data;
@@ -153,21 +198,21 @@ export const discoverNode = async (
 
     await Promise.all(
       existentParents.map(async (parent) => {
+        const info = await attachedInfo(parent);
         const federationFetchEndpoint =
-          parent.info.ec.payload?.metadata?.federation_entity
+          info?.ec.payload?.metadata?.federation_entity
             ?.federation_fetch_endpoint;
 
-        if (federationFetchEndpoint) {
+        if (info && federationFetchEndpoint) {
           try {
             const subordinateStatements = await getSubordinateStatement(
               federationFetchEndpoint,
               currenECUrl,
-              parent.info.ec,
+              info.ec,
               signal,
             );
 
-            currentNode.ec.subordinates[parent.info.ec.entity] =
-              subordinateStatements;
+            currentNode.ec.subordinates[info.ec.entity] = subordinateStatements;
           } catch (e) {
             if (isAbortError(e)) throw e;
             console.error(e);
@@ -188,21 +233,21 @@ export const discoverNode = async (
 
     await Promise.all(
       existentChildren.map(async (child) => {
-        if (federationFetchEndpoint) {
-          try {
-            const subordinateStatements = await getSubordinateStatement(
-              federationFetchEndpoint,
-              child.id,
-              currentNode.ec,
-              signal,
-            );
+        if (!federationFetchEndpoint) return;
+        const info = await attachedInfo(child);
+        if (!info?.ec) return;
+        try {
+          const subordinateStatements = await getSubordinateStatement(
+            federationFetchEndpoint,
+            child.id,
+            currentNode.ec,
+            signal,
+          );
 
-            child.info.ec.subordinates[currentNode.ec.entity] =
-              subordinateStatements;
-          } catch (e) {
-            if (isAbortError(e)) throw e;
-            console.error(e);
-          }
+          info.ec.subordinates[currentNode.ec.entity] = subordinateStatements;
+        } catch (e) {
+          if (isAbortError(e)) throw e;
+          console.error(e);
         }
       }),
     );
@@ -306,15 +351,19 @@ const decodeTrustMark = (tm: Record<string, string>): TrustMark => {
   };
 };
 
-const issuerKeysFromGraph = (iss: string, graph: Graph) => {
-  const issuer = graph.nodes.find(
+const issuerKeysFromGraph = async (iss: string, graph: Graph) => {
+  const holder = graph.nodes.find(
     (node) =>
-      node.info.ec.valid &&
-      (sameEntity(node.id, iss) ||
-        sameEntity(node.info.ec.entity, iss) ||
-        sameEntity(node.info.ec.payload?.iss || "", iss)),
+      sameEntity(node.id, iss) ||
+      Boolean(
+        node.info?.ec &&
+          (sameEntity(node.info.ec.entity, iss) ||
+            sameEntity(node.info.ec.payload?.iss || "", iss)),
+      ),
   );
-  return issuer?.info.ec.payload.jwks?.keys ?? [];
+  const info = holder ? await attachedInfo(holder) : await entityStore.get(iss);
+  if (!info?.ec.valid) return [];
+  return info.ec.payload.jwks?.keys ?? [];
 };
 
 const verifyDiscoveredTrustMarks = async (
@@ -328,7 +377,7 @@ const verifyDiscoveredTrustMarks = async (
   for (const raw of marks) {
     const tm = decodeTrustMark(raw);
     const iss = String(tm.payload.iss || "");
-    let keys = issuerKeysFromGraph(iss, graph);
+    let keys = await issuerKeysFromGraph(iss, graph);
 
     if (keys.length === 0 && sameEntity(iss, ec.entity) && ec.valid) {
       keys = ec.payload.jwks?.keys ?? [];
@@ -368,7 +417,7 @@ const reverifyStaticGraph = async (graph: Graph): Promise<Graph> => {
       tm.invalidReason = undefined;
       await verifyTrustMark(
         tm,
-        issuerKeysFromGraph(String(tm.payload?.iss || ""), graph),
+        await issuerKeysFromGraph(String(tm.payload?.iss || ""), graph),
         node.info.ec.entity,
       );
     }

@@ -2,6 +2,7 @@ import React from "react";
 import { createPortal } from "react-dom";
 import { FormattedMessage } from "react-intl";
 import style from "../css/ContextMenu.module.css";
+import modalStyle from "../css/WarningModal.module.css";
 
 export interface WarningModalProps {
   modalID: string;
@@ -13,6 +14,9 @@ export interface WarningModalProps {
   details?: string[];
   onAccept?: () => void;
   onDismiss?: () => void;
+  suppressLabelID?: string;
+  suppressed?: boolean;
+  onSuppressChange?: (checked: boolean) => void;
 }
 
 export const WarningModalAtom = ({
@@ -25,6 +29,9 @@ export const WarningModalAtom = ({
   details,
   onAccept,
   onDismiss,
+  suppressLabelID,
+  suppressed = false,
+  onSuppressChange,
 }: WarningModalProps) => {
   return createPortal(
     <div
@@ -45,7 +52,9 @@ export const WarningModalAtom = ({
               <FormattedMessage id={headerID} />
             </p>
           </div>
-          <div className="modal-body">
+          <div
+            className={`modal-body${suppressLabelID ? ` ${modalStyle.scrollBody}` : ""}`}
+          >
             <p>
               {description !== undefined ? (
                 <span className={style.contextAccordinTitle}>
@@ -76,27 +85,51 @@ export const WarningModalAtom = ({
               </ul>
             )}
           </div>
-          <div className="modal-footer">
-            <button
-              data-testid="warning-modal-dismiss-button"
-              className="btn btn-outline-primary btn-sm"
-              type="button"
-              data-bs-dismiss="modal"
-              onClick={onDismiss}
+          <div
+            className={`modal-footer${suppressLabelID ? ` ${modalStyle.footerWithOption}` : ""}`}
+          >
+            {suppressLabelID && (
+              <label
+                className={modalStyle.suppressOption}
+                htmlFor={`${modalID}-suppress`}
+              >
+                <input
+                  className={modalStyle.suppressInput}
+                  type="checkbox"
+                  id={`${modalID}-suppress`}
+                  checked={suppressed}
+                  onChange={(event) => onSuppressChange?.(event.target.checked)}
+                  data-testid="error-modal-suppress"
+                />
+                <span>
+                  <FormattedMessage id={suppressLabelID} />
+                </span>
+              </label>
+            )}
+            <div
+              className={suppressLabelID ? modalStyle.footerActions : undefined}
             >
-              <FormattedMessage id={dismissActionID} />
-            </button>
-            {acceptActionID && (
               <button
-                data-testid="warning-modal-accept-button"
-                className="btn btn-primary btn-sm"
+                data-testid="warning-modal-dismiss-button"
+                className="btn btn-outline-primary btn-sm"
                 type="button"
                 data-bs-dismiss="modal"
-                onClick={onAccept}
+                onClick={onDismiss}
               >
-                <FormattedMessage id={acceptActionID} />
+                <FormattedMessage id={dismissActionID} />
               </button>
-            )}
+              {acceptActionID && (
+                <button
+                  data-testid="warning-modal-accept-button"
+                  className="btn btn-primary btn-sm"
+                  type="button"
+                  data-bs-dismiss="modal"
+                  onClick={onAccept}
+                >
+                  <FormattedMessage id={acceptActionID} />
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>

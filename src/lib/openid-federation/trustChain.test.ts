@@ -4,10 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EntityType } from "./types";
 import { Graph, GraphEdge, GraphNode } from "../graph-data/types";
 import {
+  DISCOVERY_REQUEST_TIMEOUT_MS,
   discoverNode,
   discoverNodes,
   evaluateTrustChain,
   importView,
+  isAbortError,
   trustMarkIdentifier,
 } from "./trustChain";
 import { jsonToPublicKey } from "./utils";
@@ -431,5 +433,99 @@ describe("discoverNodes", () => {
     expect(result.failed).toHaveLength(ids.length);
     expect(result.graph.nodes).toEqual([]);
     expect(maxInFlight).toBe(10);
+  });
+
+  it("drops a hung fetch at the deadline and keeps discovering the rest", async () => {
+    const hung = entities(10, "hung");
+    const ready = "https://ready.example";
+    const jwt = await signedConfiguration(ready);
+    const canceled = () =>
+      Object.assign(new Error("canceled"), {
+        name: "CanceledError",
+        code: "ERR_CANCELED",
+      });
+
+    vi.useFakeTimers();
+    try {
+      let inFlight = 0;
+      vi.mocked(axios.get).mockImplementation((url, config) => {
+        if (String(url).startsWith(`${ready}/`)) {
+          return Promise.resolve({ data: jwt });
+        }
+        const signal = (config as { signal?: AbortSignal } | undefined)?.signal;
+        return new Promise((_resolve, reject) => {
+          inFlight += 1;
+          const finish = () => {
+            inFlight -= 1;
+            reject(canceled());
+          };
+          if (signal?.aborted) {
+            finish();
+            return;
+          }
+          signal?.addEventListener("abort", finish, { once: true });
+        });
+      });
+
+      const resultPromise = discoverNodes([...hung, ready]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(vi.mocked(axios.get).mock.calls).toHaveLength(10);
+      expect(inFlight).toBe(10);
+
+      await vi.advanceTimersByTimeAsync(DISCOVERY_REQUEST_TIMEOUT_MS);
+
+      const result = await resultPromise;
+      expect(inFlight).toBe(0);
+      expect(vi.mocked(axios.get).mock.calls).toHaveLength(11);
+      expect(result.graph.nodes.map((node) => node.id)).toEqual([ready]);
+      expect(result.failed.map((failure) => failure.entity).sort()).toEqual(
+        [...hung].sort(),
+      );
+      expect(
+        result.failed.every(
+          (failure) =>
+            failure.error.name === "DiscoveryTimeoutError" &&
+            !isAbortError(failure.error),
+        ),
+      ).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a user abort distinct from a discovery timeout", async () => {
+    const entity = "https://stopped.example";
+    const controller = new AbortController();
+    vi.mocked(axios.get).mockImplementation((_url, config) => {
+      const signal = (config as { signal?: AbortSignal } | undefined)?.signal;
+      return new Promise((_resolve, reject) => {
+        signal?.addEventListener(
+          "abort",
+          () => {
+            reject(
+              Object.assign(new Error("canceled"), {
+                name: "CanceledError",
+                code: "ERR_CANCELED",
+              }),
+            );
+          },
+          { once: true },
+        );
+      });
+    });
+
+    const pending = discoverNode(
+      entity,
+      { nodes: [], edges: [] },
+      controller.signal,
+    );
+    await vi.waitFor(() => {
+      expect(vi.mocked(axios.get)).toHaveBeenCalled();
+    });
+    controller.abort();
+
+    await expect(pending).rejects.toSatisfy((error: unknown) =>
+      isAbortError(error),
+    );
   });
 });

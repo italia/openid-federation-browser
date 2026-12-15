@@ -18,9 +18,13 @@ const matchesQuery = (error: LoggedError, query: string) => {
   return haystack.includes(query);
 };
 
+const headline = (error: LoggedError) =>
+  error.entity ? `${error.entity} — ${error.message}` : error.message;
+
 export const ErrorConsole = () => {
   const intl = useIntl();
-  const { errors, clear } = useErrorLog();
+  const { errors, clear, dialogSuppressed, setDialogSuppressed } =
+    useErrorLog();
   const [query, setQuery] = useState("");
   const normalizedQuery = query.trim().toLowerCase();
   const visible = normalizedQuery
@@ -59,22 +63,40 @@ export const ErrorConsole = () => {
       aria-labelledby="error-console-title"
       data-testid="error-console"
     >
-      <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+      <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <h2 id="error-console-title" className="h5 mb-0">
           <FormattedMessage id="error_console_heading" />
         </h2>
-        <button
-          type="button"
-          className="btn btn-outline-danger btn-sm"
-          onClick={clear}
-          disabled={errors.length === 0}
-          data-testid="error-console-clear"
-        >
-          <FormattedMessage id="error_console_clear" />
-        </button>
+        <div className="d-flex flex-wrap align-items-center gap-3">
+          <div className="form-check mb-0">
+            <input
+              id="error-console-suppress"
+              className="form-check-input"
+              type="checkbox"
+              checked={dialogSuppressed}
+              onChange={(event) => setDialogSuppressed(event.target.checked)}
+              data-testid="error-console-suppress"
+            />
+            <label
+              className="form-check-label"
+              htmlFor="error-console-suppress"
+            >
+              <FormattedMessage id="error_console_suppress" />
+            </label>
+          </div>
+          <button
+            type="button"
+            className="btn btn-outline-danger btn-sm"
+            onClick={clear}
+            disabled={errors.length === 0}
+            data-testid="error-console-clear"
+          >
+            <FormattedMessage id="error_console_clear" />
+          </button>
+        </div>
       </div>
 
-      <div className="row g-3 mb-4">
+      <div className="row g-2 mb-3">
         {cards.map((card) => (
           <div className="col-6 col-lg-3" key={card.id}>
             <div className={styles.summaryCard}>
@@ -88,7 +110,7 @@ export const ErrorConsole = () => {
       </div>
 
       {errors.length > 0 && (
-        <div className="mb-4">
+        <div className="mb-3">
           <label className="visually-hidden" htmlFor="error-console-filter">
             <FormattedMessage id="error_console_filter" />
           </label>
@@ -115,16 +137,25 @@ export const ErrorConsole = () => {
           />
         </div>
       ) : (
-        <ul className="list-unstyled mb-0 d-flex flex-column gap-3">
+        <ul className={styles.list}>
           {visible.map((error) => {
             const hasDetail =
               error.detail.trim() !== "" && error.detail !== error.message;
             return (
-              <li key={error.id} data-testid="error-console-entry">
-                <article className={styles.entry}>
-                  <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+              <li key={error.id}>
+                <details
+                  className={styles.entry}
+                  data-testid="error-console-entry"
+                >
+                  <summary className={styles.summary} title={headline(error)}>
                     <span className="badge bg-danger">
                       <FormattedMessage id={sourceLabelId(error.source)} />
+                    </span>
+                    <span
+                      className={styles.summaryText}
+                      data-testid="error-console-message"
+                    >
+                      {headline(error)}
                     </span>
                     <time
                       className={styles.meta}
@@ -132,31 +163,28 @@ export const ErrorConsole = () => {
                     >
                       {new Date(error.at).toLocaleString(intl.locale)}
                     </time>
+                  </summary>
+                  <div className={styles.body}>
+                    {error.entity && (
+                      <p className={styles.entityLine}>
+                        <span className="fw-semibold">
+                          <FormattedMessage id="error_console_entity" />
+                          {": "}
+                        </span>
+                        <span className={styles.entity}>{error.entity}</span>
+                      </p>
+                    )}
+                    <p className="mb-0 text-break">{error.message}</p>
+                    {hasDetail && (
+                      <>
+                        <p className={styles.detailLabel}>
+                          <FormattedMessage id="error_details" />
+                        </p>
+                        <pre className={styles.detail}>{error.detail}</pre>
+                      </>
+                    )}
                   </div>
-                  {error.entity && (
-                    <p className="mb-1">
-                      <span className="fw-semibold">
-                        <FormattedMessage id="error_console_entity" />
-                        {": "}
-                      </span>
-                      <span className={styles.entity}>{error.entity}</span>
-                    </p>
-                  )}
-                  <p
-                    className="mb-0 text-break"
-                    data-testid="error-console-message"
-                  >
-                    {error.message}
-                  </p>
-                  {hasDetail && (
-                    <details className="mt-2">
-                      <summary className={styles.detailToggle}>
-                        <FormattedMessage id="error_details" />
-                      </summary>
-                      <pre className={styles.detail}>{error.detail}</pre>
-                    </details>
-                  )}
-                </article>
+                </details>
               </li>
             );
           })}

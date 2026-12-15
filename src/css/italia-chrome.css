@@ -329,6 +329,17 @@
 
 #page-footer > .container {
   padding-left: calc(var(--bs-gutter-x, 2rem) * 1 + 0.5rem);
+  gap: 1rem;
+}
+
+.footer-meter {
+  margin: 0 0 0 auto;
+  flex: 0 0 auto;
+  color: #fff;
+  font-size: 0.875rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-align: right;
 }
 
 #page-footer a {
@@ -367,6 +378,10 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  #page-footer > .footer-bar {
+    align-items: flex-end !important;
   }
 
   #page-footer .d-flex.flex-wrap {

@@ -39,7 +39,15 @@ import {
 import { loggedFromThrown, ModalErrorHandler } from "../lib/errors";
 import { useErrorLog } from "../lib/errorLog";
 import { entityStore } from "../lib/entity-store";
+import {
+  mayEnqueueDiscovery,
+  MEMORY_SAMPLE_MS,
+  MemorySample,
+  readHeap,
+  watchAction,
+} from "../lib/memoryWatch";
 import { useDiscoveryProgress } from "../lib/discoveryProgress";
+import { refreshPageMeter, setLoadedEntities } from "../lib/pageMeter";
 import { GraphViewportHandle, ViewEngineId } from "../lib/graph-view/types";
 import {
   indexToGraph,
@@ -82,6 +90,8 @@ export interface GraphSessionValue {
   setSelections: React.Dispatch<React.SetStateAction<string[]>>;
   setActives: React.Dispatch<React.SetStateAction<string[]>>;
   closeSidebar: () => void;
+  blockMemoryUse: () => void;
+  resumeMemoryUse: () => void;
   onSessionSave: () => void;
   onEntityAdd: () => void;
   onExport: () => void;
@@ -143,7 +153,7 @@ export const GraphSessionProvider = ({
   const [engine, setEngineState] = useState<ViewEngineId>(() => {
     const stored = localStorage.getItem("view-engine");
     if (stored === "reagraph" || stored === "sigma") return stored;
-    return "reagraph";
+    return "sigma";
   });
   const [expanded, setExpanded] = useState<string[]>([]);
   const [reloadId, setReloadId] = useState(0);
@@ -183,13 +193,20 @@ export const GraphSessionProvider = ({
   const stopDiscoveryRef = useRef<() => void>(() => {});
   const { setRun: setDiscoveryRun } = useDiscoveryProgress();
   const pumpGraphRef = useRef<Graph | undefined>(undefined);
-  const hydratingRef = useRef<Promise<Graph> | undefined>(undefined);
+  const memoryBlockedRef = useRef(false);
+  const memoryPausedRef = useRef(false);
+  const memoryHistory = useRef<MemorySample[]>([]);
+  const growthReleased = useRef(false);
+  const memoryDialogSettled = useRef(false);
+  const [memoryGate, setMemoryGate] = useState(0);
   const discoveryMerge = useRef(createSerialQueue());
   const [toDiscoverList, setToDiscoverList] = useState<string[]>([]);
   const [sidebarVisible, setSidebarVisible] = useState(false);
   const [, setSearchParams] = useSearchParams();
   const location = useLocation();
-  const { record, recordLines } = useErrorLog();
+  const { record, recordLines, dialogSuppressed } = useErrorLog();
+  const dialogSuppressedRef = useRef(dialogSuppressed);
+  dialogSuppressedRef.current = dialogSuppressed;
 
   const updateGraph = (next: Graph) => {
     const grew = next.nodes.length > graphRef.current.nodes.length;
@@ -286,6 +303,8 @@ export const GraphSessionProvider = ({
     if (logged && logged.length > 0) record(logged);
     else recordLines(details);
 
+    if (dialogSuppressedRef.current) return;
+
     const shown = isModalShowed("error-modal");
     const next = shown
       ? [...(details || []), ...(errorDetailsRef.current || [])]
@@ -350,6 +369,12 @@ export const GraphSessionProvider = ({
   };
 
   const enqueueDiscovery = (ids: string[]) => {
+    if (!mayEnqueueDiscovery(memoryBlockedRef.current)) {
+      memoryPausedRef.current = true;
+      if (!isModalShowed("memory-pressure-modal"))
+        showModal("memory-pressure-modal");
+      return;
+    }
     const known = new Set([...discoverQueue, ...inFlightRef.current]);
     const fresh = ids.filter((id) => id && !known.has(id));
     if (fresh.length === 0) return;
@@ -381,9 +406,12 @@ export const GraphSessionProvider = ({
     setSelections([cleanEntityID(node)]);
     const data = graphRef.current.nodes.find((n) => sameEntity(n.id, node));
     if (data) {
+      entityStore.hold(node);
       void entityStore.get(node).then((info) => {
-        if (!info) return;
-        entityStore.pin(node);
+        if (!info) {
+          entityStore.release(node);
+          return;
+        }
         setCurrentContextMenu({ ...data, info } as GraphNode);
         setSidebarVisible(true);
       });
@@ -398,9 +426,12 @@ export const GraphSessionProvider = ({
   const openNodeMenu = (nodeId: string) => {
     const data = graphRef.current.nodes.find((n) => sameEntity(n.id, nodeId));
     if (!data) return;
+    entityStore.hold(nodeId);
     void entityStore.get(nodeId).then((info) => {
-      if (!info) return;
-      entityStore.pin(nodeId);
+      if (!info) {
+        entityStore.release(nodeId);
+        return;
+      }
       setCurrentContextMenu({ ...data, info } as GraphNode);
       setSidebarVisible(true);
     });
@@ -409,6 +440,7 @@ export const GraphSessionProvider = ({
   const openEdgeMenu = (edgeId: string) => {
     const data = graphRef.current.edges.find((e) => e.id === edgeId);
     if (!data) return;
+    entityStore.hold(edgeId);
     void entityStore.getStatement(edgeId).then((statement) => {
       setCurrentContextMenu(
         statement ? { ...data, subStatement: statement } : data,
@@ -440,7 +472,6 @@ export const GraphSessionProvider = ({
     inFlightRef.current = new Set();
     activeWorkersRef.current = 0;
     pumpGraphRef.current = undefined;
-    hydratingRef.current = undefined;
     progressRef.current = { done: 0, total: 0 };
     setDiscoveryRun(null);
   };
@@ -449,9 +480,17 @@ export const GraphSessionProvider = ({
     setDiscoveryQueue([]);
   };
 
+  const closeSidebar = () => {
+    const menu = menuRef.current;
+    if (menu) entityStore.release(menu.id);
+    setCurrentContextMenu(undefined);
+    setSidebarVisible(false);
+  };
+
   const clearViewport = () => {
     window.clearTimeout(fitTimer.current);
     resetDiscovery();
+    entityStore.releaseAll();
     graphRef.current = { nodes: [], edges: [] };
     setNodes([]);
     setEdges([]);
@@ -539,7 +578,7 @@ export const GraphSessionProvider = ({
           try {
             const parsed = JSON.parse(storedView) as unknown;
             if (isSessionIndex(parsed)) {
-              graph = await entityStore.hydrate(indexToGraph(parsed));
+              graph = indexToGraph(parsed);
               loaded = graph.nodes.length > 0;
             } else {
               const imported = await importView(storedView);
@@ -550,7 +589,10 @@ export const GraphSessionProvider = ({
                     loggedFromThrown("import", error, entity),
                   ),
                 );
-                if (!isModalShowed("error-modal")) {
+                if (
+                  !dialogSuppressedRef.current &&
+                  !isModalShowed("error-modal")
+                ) {
                   setErrorModalText(
                     new Error(
                       intl.formatMessage({
@@ -637,21 +679,9 @@ export const GraphSessionProvider = ({
   };
 
   const ensurePumpGraph = (): Promise<Graph> => {
-    if (pumpGraphRef.current) return Promise.resolve(pumpGraphRef.current);
-    if (!hydratingRef.current) {
-      const generation = discoveryGeneration.current;
-      const pending = entityStore.hydrate(graphRef.current).then((graph) => {
-        if (
-          discoveryGeneration.current === generation &&
-          hydratingRef.current === pending
-        ) {
-          pumpGraphRef.current = graph;
-        }
-        return pumpGraphRef.current ?? graph;
-      });
-      hydratingRef.current = pending;
-    }
-    return hydratingRef.current;
+    if (!pumpGraphRef.current)
+      pumpGraphRef.current = slimGraph(graphRef.current);
+    return Promise.resolve(pumpGraphRef.current);
   };
 
   const publishDiscovery = (
@@ -683,8 +713,10 @@ export const GraphSessionProvider = ({
       ];
     }
     const next = { nodes, edges };
-    pumpGraphRef.current = next;
     updateGraphRef.current(next);
+    // The store keeps the statements. The pump keeps its own topology copy, so
+    // a full subordinate load does not retain every payload until the queue drains.
+    pumpGraphRef.current = slimGraph(graphRef.current);
   };
 
   const settleDiscovery = async (discovery: string, generation: number) => {
@@ -727,9 +759,9 @@ export const GraphSessionProvider = ({
   };
 
   useEffect(() => {
+    if (memoryBlockedRef.current || memoryPausedRef.current) return;
     if (discoverQueue.length === 0 && activeWorkersRef.current === 0) {
       pumpGraphRef.current = undefined;
-      hydratingRef.current = undefined;
       return;
     }
 
@@ -771,7 +803,49 @@ export const GraphSessionProvider = ({
     // The pump reads the queue and keeps in-flight ids on refs. Restarting
     // it for every closure change would discover the same entity twice.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [discoverQueue]);
+  }, [discoverQueue, memoryGate]);
+
+  useEffect(() => {
+    setLoadedEntities(nodes.length);
+  }, [nodes.length]);
+
+  useEffect(() => () => setLoadedEntities(0), []);
+
+  useEffect(() => {
+    const tick = () => {
+      try {
+        const account = entityStore.account();
+        const sample: MemorySample = {
+          bytes: account.bytes,
+          open: account.open,
+          ...readHeap(),
+        };
+        const history = [...memoryHistory.current, sample].slice(-6);
+        memoryHistory.current = history;
+        const action = watchAction(history, growthReleased.current);
+        if (action === "release") {
+          entityStore.releaseUnpinned();
+          growthReleased.current = true;
+          memoryDialogSettled.current = false;
+          return;
+        }
+        if (action === "ok") {
+          growthReleased.current = false;
+          memoryDialogSettled.current = false;
+          return;
+        }
+        if (memoryDialogSettled.current) return;
+        memoryDialogSettled.current = true;
+        memoryPausedRef.current = true;
+        if (!isModalShowed("memory-pressure-modal"))
+          showModal("memory-pressure-modal");
+      } finally {
+        refreshPageMeter();
+      }
+    };
+    const timer = window.setInterval(tick, MEMORY_SAMPLE_MS);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const value: GraphSessionValue = {
     viewportRef,
@@ -810,7 +884,19 @@ export const GraphSessionProvider = ({
     errorDetails,
     setSelections,
     setActives,
-    closeSidebar: () => setSidebarVisible(false),
+    closeSidebar,
+    blockMemoryUse: () => {
+      memoryBlockedRef.current = true;
+      memoryPausedRef.current = true;
+      stopDiscoveryRef.current();
+      entityStore.releaseUnpinned();
+    },
+    resumeMemoryUse: () => {
+      memoryBlockedRef.current = false;
+      memoryPausedRef.current = false;
+      growthReleased.current = false;
+      setMemoryGate((gate) => gate + 1);
+    },
     onSessionSave,
     onEntityAdd,
     onExport,
@@ -832,7 +918,11 @@ export const GraphSessionProvider = ({
     dismissDiscoverList: () => setToDiscoverList([]),
     exportGraph: (staticExport: boolean) => {
       void entityStore.hydrate(graphRef.current).then((full) => {
-        downloadJsonFile(exportView(full, staticExport));
+        try {
+          downloadJsonFile(exportView(full, staticExport));
+        } finally {
+          entityStore.releaseUnpinned();
+        }
       });
     },
     saveNamedSession: (name: string) => {
