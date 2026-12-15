@@ -28,6 +28,7 @@ const GraphViewBody = () => {
   const drawn = useMemo(() => {
     const projected = projectVisible(session.nodes, session.edges, {
       expanded: session.expanded,
+      revealed: session.revealed,
       logos: true,
       showLabels: true,
     });
@@ -36,7 +37,13 @@ const GraphViewBody = () => {
       projected.edges,
       nodeBudget(session.engine),
     );
-  }, [session.nodes, session.edges, session.expanded, session.engine]);
+  }, [
+    session.nodes,
+    session.edges,
+    session.expanded,
+    session.revealed,
+    session.engine,
+  ]);
 
   return (
     <>
@@ -135,6 +142,7 @@ const GraphViewBody = () => {
             logosVisible={session.logosVisible}
             onNodeClick={(id) => {
               window.clearTimeout(clickTimer.current);
+              session.holdRevealed(id);
               if (!isClusterParent(session.nodes, session.edges, id)) {
                 session.toggleNodeSelection(id);
                 return;
@@ -151,9 +159,15 @@ const GraphViewBody = () => {
               return true;
             }}
             onCanvasClick={session.clearSelection}
-            onNodeContextMenu={(id) => session.openNodeMenu(id)}
+            onNodeContextMenu={(id) => {
+              session.holdRevealed(id);
+              session.openNodeMenu(id);
+            }}
             onEdgeContextMenu={(id) => session.openEdgeMenu(id)}
-            onLassoEnd={(next) => session.setSelections(next)}
+            onLassoEnd={(next) => {
+              session.holdRevealed(next);
+              session.setSelections(next);
+            }}
           />
         </div>
       </div>

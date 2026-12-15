@@ -25,6 +25,7 @@ const rank = (node: ViewNode): number => {
   if (node.entityType === EntityType.Anchor) return 0;
   if (node.entityType === EntityType.Intermediate) return 1;
   if (node.collapsedChildren) return 1;
+  if (node.extracted) return 1;
   return 2;
 };
 

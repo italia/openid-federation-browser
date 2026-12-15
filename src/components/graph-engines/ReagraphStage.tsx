@@ -16,6 +16,31 @@ import {
 } from "../../lib/graph-view/types";
 import { WebglLost } from "./WebglLost";
 
+type SceneControls = {
+  camera?: { position: { z: number }; fov: number };
+  distance?: number;
+};
+
+// The canvas ref is set before the inner WebGL renderer creates its graph.
+// getGraph() and getControls() are undefined until that mount finishes.
+function sceneScale(canvas: GraphCanvasRef) {
+  const graph = canvas.getGraph();
+  if (!graph || graph.order === 0) return;
+  const controls = canvas.getControls() as SceneControls | undefined;
+  if (!controls) return;
+  const element = document.querySelector(
+    '[data-testid="graph-canvas"] canvas',
+  ) as HTMLCanvasElement | null;
+  const height = element?.clientHeight || 800;
+  const camera = controls.camera;
+  const z = controls.distance || camera?.position.z || 1000;
+  const fov = ((camera?.fov || 10) * Math.PI) / 180;
+  return {
+    graph,
+    worldPerPixel: (2 * z * Math.tan(fov / 2)) / height,
+  };
+}
+
 export const ReagraphStage = forwardRef<
   GraphViewportHandle,
   {
@@ -49,6 +74,7 @@ export const ReagraphStage = forwardRef<
 ) {
   const canvasRef = useRef<GraphCanvasRef | null>(null);
   const root = useRef<HTMLDivElement>(null);
+  const later = useRef<number | undefined>(undefined);
   const [epoch, setEpoch] = useState(0);
   const [lost, setLost] = useState(false);
   const logoIds = useMemo(() => {
@@ -71,91 +97,92 @@ export const ReagraphStage = forwardRef<
     return () => canvas.removeEventListener("webglcontextlost", onLost);
   }, [lost, epoch, nodes]);
 
-  useImperativeHandle(ref, () => ({
-    arrange(gapPx: number) {
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      const graph = canvas.getGraph();
-      const controls = canvas.getControls() as {
-        camera?: { position: { z: number }; fov: number };
-        distance?: number;
+  useEffect(() => () => window.clearTimeout(later.current), []);
+
+  useImperativeHandle(ref, () => {
+    const whenSceneReady = (
+      run: (scene: NonNullable<ReturnType<typeof sceneScale>>) => void,
+    ) => {
+      const attempt = (left: number) => {
+        const canvas = canvasRef.current;
+        const scene = canvas ? sceneScale(canvas) : undefined;
+        if (scene) {
+          run(scene);
+          return;
+        }
+        if (left <= 0) return;
+        window.clearTimeout(later.current);
+        later.current = window.setTimeout(() => attempt(left - 1), 100);
       };
-      const element = document.querySelector(
-        '[data-testid="graph-canvas"] canvas',
-      ) as HTMLCanvasElement | null;
-      const height = element?.clientHeight || 800;
-      const camera = controls.camera;
-      const z = controls.distance || camera?.position.z || 1000;
-      const fov = ((camera?.fov || 10) * Math.PI) / 180;
-      const worldPerPixel = (2 * z * Math.tan(fov / 2)) / height;
-      const points = graph.mapNodes((id) => {
-        const attrs = graph.getNodeAttributes(id) as { x?: number; y?: number };
-        return {
-          id,
-          x: (attrs.x || 0) / worldPerPixel,
-          y: (attrs.y || 0) / worldPerPixel,
-          r: 8,
-        };
-      });
-      if (points.length === 0) return;
-      const separated = separatePoints(points, gapPx);
-      for (const point of separated) {
-        graph.mergeNodeAttributes(point.id, {
-          x: point.x * worldPerPixel,
-          y: point.y * worldPerPixel,
-          fx: point.x * worldPerPixel,
-          fy: point.y * worldPerPixel,
+      attempt(10);
+    };
+
+    return {
+      arrange(gapPx: number) {
+        whenSceneReady(({ graph, worldPerPixel }) => {
+          const points = graph.mapNodes((id) => {
+            const attrs = graph.getNodeAttributes(id) as {
+              x?: number;
+              y?: number;
+            };
+            return {
+              id,
+              x: (attrs.x || 0) / worldPerPixel,
+              y: (attrs.y || 0) / worldPerPixel,
+              r: 8,
+            };
+          });
+          if (points.length === 0) return;
+          const separated = separatePoints(points, gapPx);
+          for (const point of separated) {
+            graph.mergeNodeAttributes(point.id, {
+              x: point.x * worldPerPixel,
+              y: point.y * worldPerPixel,
+              fx: point.x * worldPerPixel,
+              fy: point.y * worldPerPixel,
+            });
+          }
         });
-      }
-    },
-    shrink(gapPx: number) {
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      const graph = canvas.getGraph();
-      const controls = canvas.getControls() as {
-        camera?: { position: { z: number }; fov: number };
-        distance?: number;
-      };
-      const element = document.querySelector(
-        '[data-testid="graph-canvas"] canvas',
-      ) as HTMLCanvasElement | null;
-      const height = element?.clientHeight || 800;
-      const camera = controls.camera;
-      const z = controls.distance || camera?.position.z || 1000;
-      const fov = ((camera?.fov || 10) * Math.PI) / 180;
-      const worldPerPixel = (2 * z * Math.tan(fov / 2)) / height;
-      const points = graph.mapNodes((id) => {
-        const attrs = graph.getNodeAttributes(id) as { x?: number; y?: number };
-        return {
-          id,
-          x: (attrs.x || 0) / worldPerPixel,
-          y: (attrs.y || 0) / worldPerPixel,
-          r: 8,
-        };
-      });
-      if (points.length === 0) return;
-      const shrunk = shrinkPoints(points, gapPx);
-      for (const point of shrunk) {
-        graph.mergeNodeAttributes(point.id, {
-          x: point.x * worldPerPixel,
-          y: point.y * worldPerPixel,
-          fx: point.x * worldPerPixel,
-          fy: point.y * worldPerPixel,
+      },
+      shrink(gapPx: number) {
+        whenSceneReady(({ graph, worldPerPixel }) => {
+          const points = graph.mapNodes((id) => {
+            const attrs = graph.getNodeAttributes(id) as {
+              x?: number;
+              y?: number;
+            };
+            return {
+              id,
+              x: (attrs.x || 0) / worldPerPixel,
+              y: (attrs.y || 0) / worldPerPixel,
+              r: 8,
+            };
+          });
+          if (points.length === 0) return;
+          const shrunk = shrinkPoints(points, gapPx);
+          for (const point of shrunk) {
+            graph.mergeNodeAttributes(point.id, {
+              x: point.x * worldPerPixel,
+              y: point.y * worldPerPixel,
+              fx: point.x * worldPerPixel,
+              fy: point.y * worldPerPixel,
+            });
+          }
         });
-      }
-    },
-    center() {
-      const canvas = canvasRef.current;
-      if (!canvas || canvas.getGraph().order === 0) return;
-      canvas.fitNodesInView();
-    },
-    exportImage() {
-      return canvasRef.current?.exportCanvas();
-    },
-    reset() {
-      canvasRef.current?.resetControls(true);
-    },
-  }));
+      },
+      center() {
+        whenSceneReady(() => {
+          canvasRef.current?.fitNodesInView();
+        });
+      },
+      exportImage() {
+        return canvasRef.current?.exportCanvas();
+      },
+      reset() {
+        canvasRef.current?.resetControls(true);
+      },
+    };
+  });
 
   return (
     <div

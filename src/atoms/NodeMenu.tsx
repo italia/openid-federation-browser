@@ -26,6 +26,7 @@ import {
 } from "../lib/utils";
 import style from "../css/ContextMenu.module.css";
 import { ModalErrorHandler } from "../lib/errors";
+import { revealFilter } from "../lib/graph-view/project";
 
 export interface NodeMenuProps {
   data: GraphNode;
@@ -37,6 +38,7 @@ export interface NodeMenuProps {
   isFailed: (node: string) => boolean;
   isDisconnected: (node: string) => boolean;
   onSelection: (node: string) => void;
+  onRevealFiltered: (ids: string[]) => void;
   onModalError: ModalErrorHandler;
 }
 
@@ -50,6 +52,7 @@ export const NodeMenuAtom = ({
   isFailed,
   isDisconnected,
   onSelection,
+  onRevealFiltered,
   onModalError,
 }: NodeMenuProps) => {
   const [federationListEndpoint, setFederationListEndpoint] = useState<
@@ -173,7 +176,10 @@ export const NodeMenuAtom = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filterDiscovered]);
 
+  useEffect(() => () => onRevealFiltered([]), [onRevealFiltered]);
+
   useEffect(() => {
+    onRevealFiltered([]);
     setDisplay(false);
     setTimeout(() => {
       setDisplay(true);
@@ -192,7 +198,7 @@ export const NodeMenuAtom = ({
       data.info.ec.payload.metadata?.federation_entity
         ?.federation_trust_mark_list_endpoint,
     );
-  }, [data]);
+  }, [data, onRevealFiltered]);
 
   const displayedInfo: [string, React.ReactNode][] = [
     ["entity_id_label", data.info.ec.entity],
@@ -332,7 +338,10 @@ export const NodeMenuAtom = ({
                       itemsPerPage={5}
                       ItemsRenderer={EntityItemsView}
                       filterFn={immediateFilter}
-                      onItemsFiltered={(f) => onFilteredList(f, true)}
+                      onItemsFiltered={(items, query) => {
+                        onFilteredList(items, true);
+                        onRevealFiltered(revealFilter(query, items));
+                      }}
                     />
                   </EntityListActions>
                 </>

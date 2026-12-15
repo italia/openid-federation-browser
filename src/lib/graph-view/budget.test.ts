@@ -36,6 +36,16 @@ describe("limitVisible", () => {
     expect(drawn.omitted).toBe(2);
   });
 
+  it("keeps an entity pulled out of a cluster ahead of other leaves", () => {
+    const nodes = [
+      viewNode("leaf-a", EntityType.Leaf),
+      viewNode("anchor", EntityType.Anchor),
+      { ...viewNode("leaf-b", EntityType.Leaf), extracted: true },
+    ];
+    const drawn = limitVisible(nodes, [], 2);
+    expect(drawn.nodes.map((node) => node.id)).toEqual(["anchor", "leaf-b"]);
+  });
+
   it("gives sigma a higher ceiling than the legacy renderer", () => {
     expect(nodeBudget("sigma")).toBeGreaterThan(nodeBudget("reagraph"));
   });

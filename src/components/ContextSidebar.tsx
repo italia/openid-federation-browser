@@ -35,6 +35,7 @@ export const ContextSideBar = () => {
     isInDiscoveryQueue,
     isFailed,
     onSelection,
+    revealFiltered,
   } = useGraphSession();
 
   const title = intl.formatMessage({ id: "inspection_window" });
@@ -255,6 +256,7 @@ export const ContextSideBar = () => {
               isInDiscoveryQueue={isInDiscoveryQueue}
               isDiscovered={isDiscovered}
               onSelection={onSelection}
+              onRevealFiltered={revealFiltered}
               onModalError={onModalError}
               isDisconnected={(node: string) =>
                 isDisconnected(currentContextMenu.id, node)

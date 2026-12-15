@@ -18,6 +18,8 @@ export interface ViewNode {
   x?: number;
   y?: number;
   collapsedChildren?: number;
+  /** Pulled out of a collapsed group so it can be selected. */
+  extracted?: boolean;
 }
 
 export interface ViewEdge {

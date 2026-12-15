@@ -6,6 +6,8 @@ import {
   hasCollapsedChildren,
   isClusterParent,
   projectVisible,
+  REVEAL_AT,
+  revealFilter,
 } from "./project";
 
 const node = (id: string, type: EntityType): GraphNode =>
@@ -33,6 +35,7 @@ describe("projectVisible", () => {
     const edges = [edge("anchor", "leaf")];
     const view = projectVisible(nodes, edges, {
       expanded: [],
+      revealed: [],
       logos: false,
       showLabels: true,
     });
@@ -49,6 +52,7 @@ describe("projectVisible", () => {
     const edges = leaves.map((leaf) => edge("anchor", leaf.id));
     const collapsed = projectVisible(nodes, edges, {
       expanded: [],
+      revealed: [],
       logos: false,
       showLabels: true,
     });
@@ -61,9 +65,37 @@ describe("projectVisible", () => {
 
     const opened = projectVisible(nodes, edges, {
       expanded: ["anchor"],
+      revealed: [],
       logos: false,
       showLabels: true,
     });
     expect(opened.nodes).toHaveLength(41);
+
+    const extracted = projectVisible(nodes, edges, {
+      expanded: [],
+      revealed: ["leaf-3"],
+      logos: false,
+      showLabels: true,
+    });
+    expect(extracted.nodes.map((item) => item.id)).toEqual([
+      "anchor",
+      "leaf-3",
+    ]);
+    expect(extracted.nodes[0].label).toContain("(39)");
+    expect(extracted.nodes[1].extracted).toBe(true);
+    expect(extracted.edges.map((item) => item.id)).toEqual(["anchor-leaf-3"]);
+  });
+});
+
+describe("revealFilter", () => {
+  it("extracts a narrow name match and ignores an empty or wide query", () => {
+    expect(revealFilter("", ["leaf-0", "leaf-1"])).toEqual([]);
+    expect(revealFilter("  ", ["leaf-0"])).toEqual([]);
+    expect(revealFilter("leaf", ["leaf-0", "leaf-0/"])).toEqual(["leaf-0"]);
+    const wide = Array.from(
+      { length: REVEAL_AT + 1 },
+      (_, index) => `leaf-${index}`,
+    );
+    expect(revealFilter("leaf", wide)).toEqual([]);
   });
 });

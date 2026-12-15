@@ -3,6 +3,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -84,7 +85,10 @@ export interface GraphSessionValue {
   engine: ViewEngineId;
   setEngine: (engine: ViewEngineId) => void;
   expanded: string[];
+  revealed: string[];
   toggleExpanded: (id: string) => void;
+  revealFiltered: (ids: string[]) => void;
+  holdRevealed: (ids: string | string[]) => void;
   edges: GraphEdge[];
   selections: string[];
   actives: string[];
@@ -127,6 +131,12 @@ export interface GraphSessionValue {
   onClearViewport: () => void;
   clearViewport: () => void;
 }
+
+const sameIds = (left: readonly string[], right: readonly string[]) => {
+  if (left.length !== right.length) return false;
+  const seen = new Set(right);
+  return left.every((id) => seen.has(id));
+};
 
 const discoverInto = async (target: DiscoveryTarget, graph: Graph) => {
   if (target.searchType === "entity")
@@ -173,6 +183,8 @@ export const GraphSessionProvider = ({
     return DEFAULT_VIEW_ENGINE;
   });
   const [expanded, setExpanded] = useState<string[]>([]);
+  const [pinnedReveal, setPinnedReveal] = useState<string[]>([]);
+  const [filterReveal, setFilterReveal] = useState<string[]>([]);
   const [reloadId, setReloadId] = useState(0);
   const liveRef = useRef(new LiveGraph());
   const graphRef = useRef<Graph>(liveRef.current.graph);
@@ -594,11 +606,52 @@ export const GraphSessionProvider = ({
     })();
   };
 
+  const revealFiltered = useCallback((ids: string[]) => {
+    const next = ids.map((id) => cleanEntityID(id));
+    setFilterReveal((current) => (sameIds(current, next) ? current : next));
+  }, []);
+
+  const holdRevealed = (ids: string | string[]) => {
+    const incoming = (Array.isArray(ids) ? ids : [ids]).map((id) =>
+      cleanEntityID(id),
+    );
+    if (incoming.length === 0) return;
+    const shown = new Set(
+      [...pinnedReveal, ...filterReveal].map((id) => cleanEntityID(id)),
+    );
+    const keep = incoming.filter((id) => shown.has(id));
+    if (keep.length === 0) return;
+    setPinnedReveal((current) => {
+      const have = new Set(current.map((id) => cleanEntityID(id)));
+      const added = keep.filter((id) => !have.has(id));
+      return added.length === 0 ? current : [...current, ...added];
+    });
+  };
+
+  const releaseCluster = (parentId: string) => {
+    const children = new Set(
+      edges
+        .filter((edge) => sameEntity(edge.source, parentId))
+        .map((edge) => cleanEntityID(edge.target)),
+    );
+    if (children.size === 0) return;
+    setPinnedReveal((current) => {
+      const next = current.filter((id) => !children.has(cleanEntityID(id)));
+      return next.length === current.length ? current : next;
+    });
+  };
+
   const onSelection = (node: string) => {
+    const id = cleanEntityID(node);
     allowInspection();
     setHighlighting(true);
-    setActives([cleanEntityID(node)]);
-    setSelections([cleanEntityID(node)]);
+    setPinnedReveal((current) =>
+      current.some((item) => cleanEntityID(item) === id)
+        ? current
+        : [...current, id],
+    );
+    setActives([id]);
+    setSelections([id]);
     setSearchParams({ node });
     openNodeMenu(node);
     setTimeout(() => {
@@ -682,6 +735,7 @@ export const GraphSessionProvider = ({
     if (menu) entityStore.release(menu.id);
     setCurrentContextMenu(undefined);
     setSidebarVisible(false);
+    setFilterReveal([]);
     dismissInspection();
   };
 
@@ -705,6 +759,9 @@ export const GraphSessionProvider = ({
     setEdges([]);
     setActives([]);
     setSelections([]);
+    setExpanded([]);
+    setPinnedReveal([]);
+    setFilterReveal([]);
     failedIds.current.clear();
     setFailedTick((tick) => tick + 1);
     setToDiscoverList([]);
@@ -1100,6 +1157,13 @@ export const GraphSessionProvider = ({
     return () => window.clearInterval(timer);
   }, []);
 
+  const revealed = useMemo(() => {
+    const ids = new Set<string>();
+    for (const id of pinnedReveal) ids.add(cleanEntityID(id));
+    for (const id of filterReveal) ids.add(cleanEntityID(id));
+    return [...ids];
+  }, [pinnedReveal, filterReveal]);
+
   const value: GraphSessionValue = {
     viewportRef,
     nodes,
@@ -1120,12 +1184,18 @@ export const GraphSessionProvider = ({
       setEngineState(next);
     },
     expanded,
-    toggleExpanded: (id: string) =>
+    revealed,
+    toggleExpanded: (id: string) => {
+      const closing = expanded.includes(id);
       setExpanded((current) =>
         current.includes(id)
           ? current.filter((item) => item !== id)
           : [...current, id],
-      ),
+      );
+      if (closing) releaseCluster(id);
+    },
+    revealFiltered,
+    holdRevealed,
     selections,
     actives,
     highlighting,

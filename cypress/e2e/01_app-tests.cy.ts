@@ -48,14 +48,21 @@ describe("Openid Federation Browser spec", () => {
     }
   };
 
+  // A stored choice wins over navigator.language. Pin English here so the
+  // spec does not follow the browser locale of the machine running it.
+  const forceEnglish = (win: Window) => {
+    win.localStorage.setItem("ofb.lang", "en");
+    Object.defineProperty(win.navigator, "language", {
+      value: "en-US",
+      configurable: true,
+    });
+  };
+
   const visitHome = () => {
     installFederationIntercept(fixtures);
     cy.visit("/", {
       onBeforeLoad(win) {
-        Object.defineProperty(win.navigator, "language", {
-          value: "en-US",
-          configurable: true,
-        });
+        forceEnglish(win);
       },
     });
   };
@@ -79,10 +86,7 @@ describe("Openid Federation Browser spec", () => {
     installFederationIntercept(fixtures);
     cy.visit(`/graphView?node=${encodeURIComponent(TRUST_ANCHOR)}`, {
       onBeforeLoad(win) {
-        Object.defineProperty(win.navigator, "language", {
-          value: "en-US",
-          configurable: true,
-        });
+        forceEnglish(win);
       },
     });
 
@@ -268,12 +272,7 @@ describe("Openid Federation Browser spec", () => {
     installFederationIntercept(fixtures);
     cy.visit("/", {
       onBeforeLoad(win) {
-        Object.defineProperty(win.navigator, "language", {
-          value: "en-US",
-          configurable: true,
-        });
-        // The previous test stores Italian in ofb.lang, which overrides navigator.language.
-        win.localStorage.setItem("ofb.lang", "en");
+        forceEnglish(win);
       },
     });
 

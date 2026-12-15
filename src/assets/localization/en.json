@@ -127,7 +127,7 @@
   "restore": "Restore",
   "delete": "Delete",
   "drag_info": "Hold Shift and drag to select multiple nodes",
-  "cluster_info": "Double-click the number in parentheses to expand or collapse the group",
+  "cluster_info": "Double-click the number in parentheses to expand or collapse the group. A name filter or the pin pulls matching entities out of the group.",
   "render_budget": "Some entities stay hidden ({omitted}) so the browser does not run out of memory.",
   "memory_pressure_title": "Memory use is too high",
   "memory_pressure_message": "Primary memory keeps growing. Block discovery and release it so the browser stays open.",

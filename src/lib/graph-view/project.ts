@@ -7,6 +7,12 @@ import { ViewEdge, ViewNode } from "./types";
 /** Below this size every loaded entity stays on the canvas. */
 export const COLLAPSE_AT = 40;
 
+/**
+ * A name filter may pull at most this many matches out of a cluster.
+ * A wider filter leaves the group folded; the pin still extracts one entity.
+ */
+export const REVEAL_AT = 24;
+
 const PARENT_TYPES = new Set<EntityType>([
   EntityType.Anchor,
   EntityType.Intermediate,
@@ -107,13 +113,40 @@ export const clusteringActive = (
   return nodes.some((node) => clusterParent(lookups, node.id));
 };
 
+/**
+ * Entities a name filter should pull out of a cluster.
+ * An empty query, or one that still matches a crowd, extracts nothing.
+ */
+export const revealFilter = (
+  query: string,
+  ids: readonly string[],
+): string[] => {
+  if (!query.trim()) return [];
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  for (const id of ids) {
+    const key = cleanEntityID(id);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(key);
+    if (unique.length > REVEAL_AT) return [];
+  }
+  return unique;
+};
+
 export const projectVisible = (
   nodes: GraphNode[],
   edges: GraphEdge[],
-  options: { expanded: readonly string[]; logos: boolean; showLabels: boolean },
+  options: {
+    expanded: readonly string[];
+    revealed: readonly string[];
+    logos: boolean;
+    showLabels: boolean;
+  },
 ): { nodes: ViewNode[]; edges: ViewEdge[] } => {
   const lookups = indexGraph(nodes, edges);
   const collapsed = collapsedFrom(nodes, lookups, options.expanded);
+  const revealed = new Set(options.revealed.map((id) => cleanEntityID(id)));
   const hidden = new Set<string>();
 
   if (collapsed.size > 0) {
@@ -121,7 +154,9 @@ export const projectVisible = (
       if (!collapsed.has(cleanEntityID(edge.source))) continue;
       const target = lookups.byId.get(cleanEntityID(edge.target));
       if (!target || isParentType(target)) continue;
-      hidden.add(cleanEntityID(edge.target));
+      const targetId = cleanEntityID(edge.target);
+      if (revealed.has(targetId)) continue;
+      hidden.add(targetId);
     }
   }
 
@@ -143,6 +178,7 @@ export const projectVisible = (
       icon: options.logos ? icon || defaultNodeIcon() : undefined,
       entityType: nodeEntityType(node),
       collapsedChildren: hiddenChildren || undefined,
+      extracted: revealed.has(cleanEntityID(node.id)) || undefined,
     });
   }
 

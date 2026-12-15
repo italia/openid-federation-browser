@@ -9,7 +9,7 @@ export interface PaginatedListAtomProps {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   items: any[];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  onItemsFiltered?: (items: any[]) => void;
+  onItemsFiltered?: (items: any[], query: string) => void;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   ItemsRenderer: React.ComponentType<{ items: any[] }>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -62,7 +62,7 @@ export const PaginatedListAtom = ({
           ? 0
           : Math.min(itemOffset, (pageCount - 1) * itemsPerPage),
       );
-      if (onItemsFiltered) onItemsFiltered(filteredItems);
+      if (onItemsFiltered) onItemsFiltered(filteredItems, searchValue);
     },
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
