@@ -77,7 +77,8 @@ export const linkDiscovery = (
   const originNode = origin
     ? nodes.find((node) => sameEntity(node.id, origin.originId))
     : undefined;
-  if (!discoveredNode || !origin || !originNode) return { nodes, edges: current.edges };
+  if (!discoveredNode || !origin || !originNode)
+    return { nodes, edges: current.edges };
   if (sameEntity(discoveredNode.id, originNode.id))
     return { nodes, edges: current.edges };
 
@@ -92,8 +93,12 @@ export const linkDiscovery = (
   );
   if (linked) return { nodes, edges: current.edges };
 
-  const parentInfo = parent.info?.ec ? parent : nodeWithInfo(discovered.nodes, parent.id);
-  const childInfo = child.info?.ec ? child : nodeWithInfo(discovered.nodes, child.id);
+  const parentInfo = parent.info?.ec
+    ? parent
+    : nodeWithInfo(discovered.nodes, parent.id);
+  const childInfo = child.info?.ec
+    ? child
+    : nodeWithInfo(discovered.nodes, child.id);
   const edge = edgeBetween(
     { ...parent, info: parentInfo?.info ?? parent.info },
     { ...child, info: childInfo?.info ?? child.info },
