@@ -610,16 +610,11 @@ export const importView = async (
     viewEdges.push({ source: raw.source, target: raw.target });
   });
 
-  parsed = {
-    nodes: entityIds,
-    edges: viewEdges,
-  };
-
   const errorNodes: [string, Error][] = [];
   const newNodes: GraphNode[] = [];
 
   await Promise.all(
-    parsed.nodes.map(async (entity) => {
+    entityIds.map(async (entity) => {
       try {
         newNodes.push((await discoverNode(entity)).nodes[0]);
       } catch (e) {
@@ -630,7 +625,7 @@ export const importView = async (
 
   const newEdges: GraphEdge[] = (
     await Promise.all(
-      parsed.edges.map(async (edge) => {
+      viewEdges.map(async (edge) => {
         const parent = newNodes.find((node) =>
           sameEntity(node.id, edge.source),
         );
