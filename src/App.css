@@ -30,14 +30,6 @@ td {
   box-shadow: none !important;
 }
 
-:focus:not(.focus--mouse) {
-  display: none !important;
-}
-
-.it-header-slim-wrapper {
-  background: #004d99 !important;
-}
-
 .titillium-web-bold {
   font-family: "Titillium Web", sans-serif;
   font-weight: 700;

@@ -1,6 +1,9 @@
 name: gh-pages
 
 on:
+  # Push is limited to main. A commit on an open pull request already starts
+  # this workflow through pull_request; listing other branches under push as
+  # well would run it a second time for the same commit.
   pull_request:
     branches: ["main"]
   push:
@@ -9,7 +12,7 @@ on:
       - CONTRIBUTING.md
       - LICENSE.md
       - .gitignore
-    branches: ["*"]
+    branches: ["main"]
   release:
     types:
       - created
@@ -53,6 +56,18 @@ jobs:
       - name: npm install
         run: npm install
 
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Check formatting
+        run: npm run format:check
+
+      - name: Unit tests
+        run: npm test
+
       - name: configure env build
         run: |
           cat <<EOF > .env
@@ -61,7 +76,6 @@ jobs:
           VITE_BASE_PATH=/openid-federation-browser/$BRANCH_NAME/
           VITE_CORS_DOCS_URL="https://github.com/italia/openid-federation-browser/blob/main/SETUP.md#cors-restriction"
           VITE_SUB_STATEMENT_SCHEMA=https://raw.githubusercontent.com/italia/openid-federation-browser/refs/heads/main/src/lib/openid-federation/schemas/subordinateStatement.schema.json
-          VITE_ENTITY_CONFIG_SCHEMA=https://raw.githubusercontent.com/italia/openid-federation-browser/refs/heads/main/src/lib/openid-federation/schemas/entityConfiguration.schema.json
           EOF
 
       - name: npm build
@@ -84,7 +98,7 @@ jobs:
         run: ls -al
 
       - name: Deploy to GitHub Pages
-        if: success()
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: crazy-max/ghaction-github-pages@v2
         with:
           target_branch: gh-pages

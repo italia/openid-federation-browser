@@ -1,18 +1,31 @@
 import React from "react";
 import { AccordionAtom } from "./Accordion";
-import { JWTViewer } from "./JWTViewer";
+import { JWTViewer, SchemaStatus } from "./JWTViewer";
 import { InfoView } from "../atoms/InfoView";
 import { GraphNode } from "../lib/graph-data/types";
 import { PaginatedListAtom } from "../atoms/PaginatedList";
 import { EntityItemsRenderer } from "./EntityItemRender";
 import { useCallback, useEffect, useState } from "react";
-import { validateEntityConfiguration, validateHeaderEntityConfiguration, validateLeafEntityConfiguration, validateHeaderTrustMark, validateTrustMark } from "../lib/openid-federation/schema";
+import {
+  DEFAULT_ENTITY_CONFIGURATION_SCHEMA,
+  entityConfigurationSchemaOptions,
+  validateEntityConfigurationSchema,
+  validateHeaderEntityConfiguration,
+  validateHeaderTrustMark,
+  validateTrustMark,
+} from "../lib/openid-federation/schema";
 import { FormattedMessage } from "react-intl";
 import { SubAdvanceFiltersAtom } from "./SubAdvanceFilters";
 import { TrustMarkListing } from "./TrustMarkListing";
 import { getEntityTypes } from "../lib/openid-federation/utils";
-import { cleanEntityID, fmtValidity, timestampToLocaleString } from "../lib/utils";
+import { trustMarkIdentifier } from "../lib/openid-federation/trustChain";
+import {
+  cleanEntityID,
+  fmtValidity,
+  timestampToLocaleString,
+} from "../lib/utils";
 import style from "../css/ContextMenu.module.css";
+import { ModalErrorHandler } from "../lib/errors";
 
 export interface NodeMenuProps {
   data: GraphNode;
@@ -24,7 +37,7 @@ export interface NodeMenuProps {
   isFailed: (node: string) => boolean;
   isDisconnected: (node: string) => boolean;
   onSelection: (node: string) => void;
-  onModalError: (message?: string[]) => void;
+  onModalError: ModalErrorHandler;
 }
 
 export const NodeMenuAtom = ({
@@ -46,9 +59,10 @@ export const NodeMenuAtom = ({
   const [trustMarkListEndpoint, setTrustMarkListEndpoint] = useState<
     string | undefined
   >(
-    data.info.ec.payload.metadata?.federation_entity ?
-      data.info.ec.payload.metadata?.federation_entity.federation_trust_mark_list_endpoint :
-      undefined,
+    data.info.ec.payload.metadata?.federation_entity
+      ? data.info.ec.payload.metadata?.federation_entity
+          .federation_trust_mark_list_endpoint
+      : undefined,
   );
 
   const [depFilteredItems, setDepFilteredItems] = useState<string[]>([]);
@@ -60,6 +74,14 @@ export const NodeMenuAtom = ({
   );
   const [advancedParams, setAdvancedParams] = useState<boolean>(false);
   const [display, setDisplay] = useState(true);
+  const [schemaId, setSchemaId] = useState(
+    entityConfigurationSchemaOptions.some(
+      (option) => option.id === DEFAULT_ENTITY_CONFIGURATION_SCHEMA,
+    )
+      ? DEFAULT_ENTITY_CONFIGURATION_SCHEMA
+      : (entityConfigurationSchemaOptions[0]?.id ??
+          DEFAULT_ENTITY_CONFIGURATION_SCHEMA),
+  );
 
   const removeEntities = (entityIDs: string[]) => onNodesRemove(entityIDs);
 
@@ -81,19 +103,19 @@ export const NodeMenuAtom = ({
 
   const removeAllEntities =
     (subordinate: boolean = false) =>
-      () => {
-        if (subordinate) {
-          removeEntities(
-            data.info.immDependants.filter((dep) => isDiscovered(dep)),
-          );
-        } else {
-          const authorityHints = data.info.ec.payload.authority_hints;
+    () => {
+      if (subordinate) {
+        removeEntities(
+          data.info.immDependants.filter((dep) => isDiscovered(dep)),
+        );
+      } else {
+        const authorityHints = data.info.ec.payload.authority_hints;
 
-          if (!authorityHints) return;
+        if (!authorityHints) return;
 
-          removeEntities(authorityHints.filter((dep) => isDiscovered(dep)));
-        }
-      };
+        removeEntities(authorityHints.filter((dep) => isDiscovered(dep)));
+      }
+    };
 
   const removeAllSubordinates = removeAllEntities(true);
   const removeAllAuthorityHints = removeAllEntities(false);
@@ -109,25 +131,28 @@ export const NodeMenuAtom = ({
   const immediateFilter = (anchor: string, filterValue: string) =>
     anchor.toLowerCase().includes(filterValue.toLowerCase());
 
-  const isLeaf = (data.info.immDependants?.length ?? 0) === 0;
+  const selectedSchema = entityConfigurationSchemaOptions.find(
+    (option) => option.id === schemaId,
+  );
 
   const validateEC = useCallback(
     async (ec: object): Promise<[boolean, string | undefined]> => {
-      if (isLeaf) {
-        const v2 = await validateLeafEntityConfiguration(ec);
-        return [v2[0] && data.info.ec.valid, v2[1]];
-      } else {
-        const v1 = await validateEntityConfiguration(ec);
-        return [v1[0] && data.info.ec.valid, v1[1]];
-      }
+      const [valid, errors] = await validateEntityConfigurationSchema(
+        ec,
+        schemaId,
+      );
+      return [valid && data.info.ec.valid, errors];
     },
-    [isLeaf, data.info.ec],
+    [schemaId, data.info.ec],
   );
 
-  const validateTM = async (tm: object): Promise<[boolean, string | undefined]> => {
-    const validation = await validateTrustMark(tm);
-    return [(validation[0] && data.info.ec.valid), validation[1]];
-  }
+  const validateTM = async (
+    payload: object,
+  ): Promise<[boolean, string | undefined]> => {
+    const validation = await validateTrustMark(payload);
+    const mark = data.info.trustMarks?.find((tm) => tm.payload === payload);
+    return [Boolean(validation[0] && mark?.valid), validation[1]];
+  };
 
   useEffect(() => {
     if (toDiscoverList.length === 0) return;
@@ -302,16 +327,53 @@ export const NodeMenuAtom = ({
             labelId="entity_configuration_data"
             hiddenElement={
               <JWTViewer
-                key={`jwt-${isLeaf ? "leaf" : "entity"}-${+data.info.ec.jwt ? data.info.ec.jwt.slice(0, 12) : "no"}`}
+                key={`jwt-${data.info.ec.entity}`}
                 id="entity-configuration-view"
                 raw={data.info.ec.jwt}
                 decodedPayload={data.info.ec.payload as object}
                 decodedHeader={data.info.ec.header as object}
-                validationFn={validateEC}
-                headerValidationFn={validateHeaderEntityConfiguration}
-                schemaUrl={`${import.meta.env.VITE_ENTITY_CONFIG_SCHEMA}`}
-                headerSchemaUrl={`${import.meta.env.VITE_ENTITY_HEADER_SCHEMA}`}
+                layout="sections"
+                showValidation={false}
               />
+            }
+          />
+          <AccordionAtom
+            accordinId="entity-configuration-checks"
+            labelId="entity_configuration_checks"
+            hiddenElement={
+              <div className="container py-2">
+                <div className="px-2 pt-2">
+                  <div className="select-wrapper mb-2">
+                    <label htmlFor="entity-configuration-schema">
+                      <FormattedMessage id="entity_configuration_schema" />
+                    </label>
+                    <select
+                      id="entity-configuration-schema"
+                      value={schemaId}
+                      data-testid="entity-configuration-schema-select"
+                      onChange={(event) => setSchemaId(event.target.value)}
+                    >
+                      {entityConfigurationSchemaOptions.map((option) => (
+                        <option key={option.id} value={option.id}>
+                          {option.title}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <SchemaStatus
+                  key={`ec-checks-${data.info.ec.entity}-${schemaId}`}
+                  id="entity-configuration-checks"
+                  decodedPayload={data.info.ec.payload as object}
+                  decodedHeader={data.info.ec.header as object}
+                  validationFn={validateEC}
+                  headerValidationFn={validateHeaderEntityConfiguration}
+                  schemaUrl={selectedSchema?.url}
+                  headerSchemaUrl={
+                    import.meta.env.VITE_ENTITY_HEADER_SCHEMA || undefined
+                  }
+                />
+              </div>
             }
           />
           {data.info.trustMarks && (
@@ -329,7 +391,7 @@ export const NodeMenuAtom = ({
                       <AccordionAtom
                         key={i}
                         accordinId={`trust-mark-${i}`}
-                        label={tm.id}
+                        label={trustMarkIdentifier({ id: tm.id }, tm.payload)}
                         hiddenElement={
                           <JWTViewer
                             id={`trust-mark-${i}-view`}

@@ -1,8 +1,11 @@
 name: Cypress tests
 
 on:
+  # Push is limited to main. A commit on an open pull request already starts
+  # this workflow through pull_request; listing other branches under push as
+  # well would run it a second time for the same commit.
   push:
-    branches: ["**"]
+    branches: ["main"]
   pull_request:
     branches: ["**"]
 
@@ -21,7 +24,7 @@ jobs:
       - name: Setup Cypress Electron tests
         uses: cypress-io/github-action@v6
         with:
-          build: npm run build
+          install: false
           start: npm start
           browser: electron
         env:
@@ -30,5 +33,5 @@ jobs:
         uses: actions/upload-artifact@v4
         if: failure()
         with:
-            name: cypress-screenshots
-            path: cypress/screenshots
+          name: cypress-screenshots
+          path: cypress/screenshots

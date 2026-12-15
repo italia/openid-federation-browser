@@ -1,5 +1,8 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/italia/openid-federation-browser/refs/heads/main/src/lib/openid-federation/schemas/entity-configuration/oidc-spid-cie.schema.json",
+  "title": "OIDC SPID/CIE",
+  "description": "Entity Configuration checks from the OIDC SPID/CIE profile. These are the constraints that go beyond OpenID Federation 1.0.",
   "type": "object",
   "properties": {
     "iss": {
@@ -10,7 +13,8 @@
     "sub": {
       "type": "string",
       "format": "uri",
-      "pattern": "^https://"
+      "pattern": "^https://",
+      "const": { "$data": "1/iss" }
     },
     "iat": {
       "type": "integer",
@@ -41,16 +45,11 @@
                 "type": "string"
               }
             },
-            "required": [
-              "kty",
-              "kid"
-            ]
+            "required": ["kty", "kid"]
           }
         }
       },
-      "required": [
-        "keys"
-      ],
+      "required": ["keys"],
       "additionalProperties": false
     },
     "metadata": {
@@ -70,10 +69,7 @@
               "type": "array",
               "items": {
                 "type": "string",
-                "enum": [
-                  "refresh_token",
-                  "authorization_code"
-                ]
+                "enum": ["refresh_token", "authorization_code"]
               },
               "minItems": 1,
               "maxItems": 2,
@@ -106,34 +102,22 @@
                         "type": "string"
                       }
                     },
-                    "required": [
-                      "kty",
-                      "kid"
-                    ]
+                    "required": ["kty", "kid"]
                   }
                 }
               },
-              "required": [
-                "keys"
-              ]
+              "required": ["keys"]
             },
             "id_token_signed_response_alg": {
               "type": "string",
               "not": {
-                "enum": [
-                  "none",
-                  "HS512",
-                  "HS256",
-                  "HS384"
-                ]
+                "enum": ["none", "HS512", "HS256", "HS384"]
               }
             },
             "id_token_encrypted_response_alg": {
               "type": "string",
               "not": {
-                "enum": [
-                  "RS_1_5"
-                ]
+                "enum": ["RS_1_5"]
               }
             },
             "id_token_encrypted_response_enc": {
@@ -142,20 +126,13 @@
             "userinfo_signed_response_alg": {
               "type": "string",
               "not": {
-                "enum": [
-                  "none",
-                  "HS512",
-                  "HS256",
-                  "HS384"
-                ]
+                "enum": ["none", "HS512", "HS256", "HS384"]
               }
             },
             "userinfo_encrypted_response_alg": {
               "type": "string",
               "not": {
-                "enum": [
-                  "RS_1_5"
-                ]
+                "enum": ["RS_1_5"]
               }
             },
             "userinfo_encrypted_response_enc": {
@@ -209,6 +186,12 @@
         "federation_entity": {
           "type": "object",
           "properties": {
+            "federation_fetch_endpoint": {
+              "type": "string"
+            },
+            "federation_list_endpoint": {
+              "type": "string"
+            },
             "federation_resolve_endpoint": {
               "type": "string",
               "format": "uri",
@@ -246,7 +229,66 @@
           ]
         },
         "openid_provider": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "authorization_endpoint": {
+              "type": "string"
+            },
+            "client_registration_types_supported": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "federation_registration_endpoint": {
+              "type": "string"
+            },
+            "grant_types_supported": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "id_token_signing_alg_values_supported": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "issuer": {
+              "type": "string"
+            },
+            "logo_uri": {
+              "type": "string"
+            },
+            "op_policy_uri": {
+              "type": "string"
+            },
+            "response_types_supported": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "signed_jwks_uri": {
+              "type": "string"
+            },
+            "subject_types_supported": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "token_endpoint": {
+              "type": "string"
+            },
+            "token_endpoint_auth_methods_supported": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          }
         },
         "oauth_authorization_server": {
           "type": "object"
@@ -256,10 +298,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "openid_relying_party",
-        "federation_entity"
-      ]
+      "required": ["openid_relying_party", "federation_entity"]
     },
     "authority_hints": {
       "type": "array",
@@ -284,10 +323,7 @@
             "pattern": "^[A-Za-z0-9-_]+\\.[A-Za-z0-9-_]+\\.[A-Za-z0-9-_]+$"
           }
         },
-        "required": [
-          "id",
-          "trust_mark"
-        ]
+        "required": ["id", "trust_mark"]
       }
     }
   },

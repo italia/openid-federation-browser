@@ -7,7 +7,7 @@ import bodyStyle from "../css/BodyComponent.module.css";
 import { useNavigate } from "react-router-dom";
 import { truncateMiddle } from "../lib/utils";
 
-export const AnchorList = () => {
+export const AnchorList = ({ embedded = false }: { embedded?: boolean }) => {
   const navigate = useNavigate();
 
   const ItemsRenderer = ({
@@ -58,16 +58,26 @@ export const AnchorList = () => {
   const trustAnchorFilter = (
     anchor: { name: string; url: string },
     filterValue: string,
-  ) => anchor.name.toLowerCase().includes(filterValue.toLowerCase());
+  ) => {
+    const query = filterValue.toLowerCase();
+    return (
+      anchor.name.toLowerCase().includes(query) ||
+      anchor.url.toLowerCase().includes(query)
+    );
+  };
 
-  return (
-    <div className={bodyStyle.bodyElement}>
-      <PaginatedListAtom
-        itemsPerPage={5}
-        items={trustChainList}
-        ItemsRenderer={ItemsRenderer}
-        filterFn={trustAnchorFilter}
-      />
-    </div>
+  const list = (
+    <PaginatedListAtom
+      itemsPerPage={5}
+      items={trustChainList}
+      ItemsRenderer={ItemsRenderer}
+      filterFn={trustAnchorFilter}
+      filterPlaceholderId="filter_catalog_trust_anchors"
+      wrapperClassName={embedded ? "it-list-wrapper" : undefined}
+    />
   );
+
+  if (embedded) return list;
+
+  return <div className={bodyStyle.bodyElement}>{list}</div>;
 };

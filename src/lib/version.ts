@@ -1,1 +1,3 @@
-export const version = "0.1.0";
+import config from "../../package.json";
+
+export const version = config.version;

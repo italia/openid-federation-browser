@@ -54,7 +54,7 @@ export const WarningModalAtom = ({
                 <FormattedMessage id={descriptionID} />
               )}
             </p>
-            {details && 
+            {details && (
               <ul>
                 {details.slice(0, 5).map((detail, index) => {
                   const [entity, message] = detail.split(" - ");
@@ -67,11 +67,13 @@ export const WarningModalAtom = ({
                 })}
                 {details.length > 5 && (
                   <li>
-                    <p className="p-warning">others ...</p>
+                    <p className="p-warning">
+                      <FormattedMessage id="others_ellipsis" />
+                    </p>
                   </li>
                 )}
               </ul>
-            }
+            )}
           </div>
           <div className="modal-footer">
             <button

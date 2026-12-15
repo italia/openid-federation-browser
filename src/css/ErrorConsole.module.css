@@ -1,0 +1,64 @@
+.page {
+  margin-top: 2.5rem;
+  margin-bottom: 2.5rem;
+  width: min(72rem, 100%);
+  padding-left: 1rem;
+  padding-right: 1rem;
+}
+
+.summaryCard {
+  border: 1px solid #d9dadb;
+  border-radius: 4px;
+  background: #f8f9fa;
+  height: 100%;
+  padding: 1.5rem 1.75rem;
+}
+
+.summaryLabel {
+  margin-bottom: 0.75rem;
+}
+
+.summaryValue {
+  font-size: 1.75rem;
+  font-weight: 600;
+  line-height: 1.1;
+  margin: 0;
+  color: #1a1a1a;
+}
+
+.meta {
+  color: #5c6f82;
+  font-size: 0.875rem;
+}
+
+.entry {
+  border: 1px solid #d9dadb;
+  border-left: 4px solid #d9364f;
+  border-radius: 4px;
+  background: #fff;
+  padding: 1rem 1.25rem;
+}
+
+.entity {
+  word-break: break-all;
+}
+
+.detailToggle {
+  color: #0066cc;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.detail {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  background: #f5f6f7;
+  border: 1px solid #d9dadb;
+  border-radius: 4px;
+  padding: 0.75rem 1rem;
+  margin: 0.75rem 0 0;
+  max-height: 18rem;
+  overflow: auto;
+}

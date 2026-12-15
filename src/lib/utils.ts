@@ -42,7 +42,9 @@ export const handleKeyDownEvent = (key: string, onEvent: () => void) => {
 };
 
 export const toggleModal = (id: string) => {
-  const modal = Modal.getOrCreateInstance(document.getElementById(id) as HTMLElement);
+  const modal = Modal.getOrCreateInstance(
+    document.getElementById(id) as HTMLElement,
+  );
   modal.toggle();
 };
 
@@ -61,12 +63,16 @@ export const hideModalFromRef = (ref: React.RefObject<HTMLElement | null>) => {
 };
 
 export const showModal = (id: string) => {
-  const modal = Modal.getOrCreateInstance(document.getElementById(id) as HTMLElement);
+  const modal = Modal.getOrCreateInstance(
+    document.getElementById(id) as HTMLElement,
+  );
   modal.show();
 };
 
 export const hideModal = (id: string) => {
-  const modal = Modal.getOrCreateInstance(document.getElementById(id) as HTMLElement);
+  const modal = Modal.getOrCreateInstance(
+    document.getElementById(id) as HTMLElement,
+  );
   modal.hide();
 };
 
@@ -198,6 +204,9 @@ export const cropImage = (
 
 export const cleanEntityID = (entityID: string) =>
   entityID.endsWith("/") ? entityID.slice(0, -1) : entityID;
+
+export const sameEntity = (left: string, right: string) =>
+  cleanEntityID(left) === cleanEntityID(right);
 
 export const timestampToLocaleString = (timestamp: number) =>
   new Date(timestamp * 1000).toLocaleString(navigator.language.split(",")[0]);

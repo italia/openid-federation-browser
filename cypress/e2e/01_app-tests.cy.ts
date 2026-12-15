@@ -1,21 +1,31 @@
-import assert from "assert";
+import {
+  createFederation,
+  installFederationIntercept,
+  TRUST_ANCHOR,
+  type FederationFixtures,
+} from "../support/federation";
 
 describe("Openid Federation Browser spec", () => {
+  let fixtures: FederationFixtures;
+
   before(() => {
     cy.clearLocalStorageSnapshot();
+    cy.wrap(createFederation(), { timeout: 20000 }).then((created) => {
+      fixtures = created as FederationFixtures;
+    });
   });
 
   beforeEach(() => {
     cy.restoreLocalStorage();
-    cy.visit("/");
   });
 
   afterEach(() => {
     cy.saveLocalStorage();
   });
 
-  it("ContextSideBar checks passes", {}, () => {
-    cy.visit("http://localhost:5173/", {
+  const visitHome = () => {
+    installFederationIntercept(fixtures);
+    cy.visit("/", {
       onBeforeLoad(win) {
         Object.defineProperty(win.navigator, "language", {
           value: "en-US",
@@ -23,332 +33,18 @@ describe("Openid Federation Browser spec", () => {
         });
       },
     });
+  };
 
-    cy.get('[data-testid="input-value"]').type(
-      "https://oidc.registry.servizicie.interno.gov.it",
-    );
+  it("inspects a mocked trust anchor and its subordinates", () => {
+    visitHome();
 
+    cy.get('[data-testid="input-value"]').type(TRUST_ANCHOR);
     cy.get('[data-testid="submit-button"]').click();
 
-    cy.wait(1000);
+    cy.get("canvas", { timeout: 10000 }).first().should("be.visible");
 
-    const graphCanvas = cy.get("canvas").first();
-    graphCanvas.should("exist").should("be.visible");
-
-    cy.visit('http://localhost:5173/graphView?node=https%3A%2F%2Foidc.registry.servizicie.interno.gov.it',
-      {
-        onBeforeLoad(win) {
-          Object.defineProperty(win.navigator, "language", {
-            value: "en-US",
-            configurable: true,
-          });
-        },
-      },
-    );
-
-    cy.wait(1000);
-    const contextSidebar = cy.get('[data-testid="context-sidebar"]');
-
-    contextSidebar.should("exist");
-
-    const nodeSidebar = contextSidebar.get(
-      '[data-testid="node-context-sidebar"]',
-    );
-
-    nodeSidebar.should("exist");
-
-    const accordions = cy.get(".accordion-button");
-
-    accordions.should("have.length", 3);
-
-    accordions
-      .first()
-      .should("have.class", "show")
-      .should("contain", "Node Information");
-
-    const nodeInformationAccordionCollapse = nodeSidebar.get(
-      ".accordion-collapse",
-    );
-
-    nodeInformationAccordionCollapse
-      .should("exist")
-      .should("be.visible")
-      .should("have.class", "show");
-
-    let infoTable = nodeInformationAccordionCollapse.find(".table");
-
-    infoTable
-      .should("exist")
-      .should("be.visible")
-      .should("have.class", "table");
-
-    let tableRows = infoTable.find("tbody tr");
-
-    tableRows.should("have.length", 6);
-
-    tableRows.each((row) => {
-      const cells = cy.wrap(row).find("td");
-      cells.should("have.length", 2);
-    });
-
-    nodeSidebar.get(".accordion-button").first().click();
-
-    //check second accordion
-
-    nodeSidebar.get(".accordion-button").eq(1).click();
-
-    nodeSidebar
-      .get(".accordion-button")
-      .eq(1)
-      .should("exist")
-      .should("not.have.class", "show")
-      .contains("Immediate Subordinates List");
-
-    //check if the second accordion is collapsed
-    nodeSidebar
-      .get(".accordion-collapse")
-      .eq(1)
-      .should("exist")
-      .should("not.have.class", "show")
-      .should("not.be.visible");
-
-    nodeSidebar.get(".accordion-button").eq(1).click();
-
-    cy.wait(1000);
-
-    //check that entities are listed and visible
-    cy.get('[data-testid="entity-item"]')
-      .should("exist")
-      .should("have.length", 5);
-
-    cy.get('[data-testid="add-remove-entities-button"]')
-      .should("exist")
-      .should("have.class", "btn btn-sm py-0 px-1 btn-success")
-      .should("have.length", 5);
-
-    cy.get('[data-testid="highlight-entities-button"]')
-      .should("exist")
-      .should("have.class", "btn btn-sm py-0 px-1 btn-primary")
-      .should("have.length", 5)
-      .should("be.disabled");
-
-    //check that buttons are correctly displayed
-    cy.get("#add-all-entities-button")
-      .should("exist")
-      .should("have.class", "btn btn-sm py-0 px-1 btn-primary")
-      .contains("Add all this 5 in page");
-
-    cy.get("#remove-all-entities-button")
-      .should("exist")
-      .should("have.class", "btn btn-sm py-0 px-1 btn-danger")
-      .contains("Remove All");
-
-    cy.get("#add-filtered-entities-button")
-      .should("exist")
-      .should("have.class", "btn btn-sm py-0 px-1 btn-outline-primary")
-      .contains("Add all filtered");
-
-    // check that the nodes are discovered
-    cy.get("#add-all-entities-button").click();
-
-    cy.wait(1000);
-
-    cy.get('[data-testid="warning-modal"]')
-      .should("exist")
-      .should("be.visible");
-
-    cy.get('[data-testid="warning-modal-dismiss-button"]')
-      .should("exist")
-      .should("be.visible")
-      .should("have.class", "btn btn-outline-primary btn-sm")
-      .contains("Cancel");
-
-    cy.get('[data-testid="warning-modal-accept-button"]')
-      .should("exist")
-      .should("be.visible")
-      .should("have.class", "btn btn-primary btn-sm")
-      .contains("Continue")
-      .click();
-
-    cy.get('[data-testid="warning-modal"]').should("be.not.visible");
-
-    cy.wait(8000);
-
-    cy.get("#add-all-entities-button")
-      .should("exist")
-      .should("be.visible")
-      .should("be.disabled")
-      .contains("Add all this 0 in page");
-
-    cy.get('[data-testid="add-remove-entities-button"]')
-      .should("exist")
-      .should("be.visible")
-      .should("have.class", "btn btn-sm py-0 px-1 btn-danger")
-      .should("have.length", 5);
-
-    cy.get('[data-testid="highlight-entities-button"]')
-      .should("exist")
-      .should("be.visible")
-      .should("have.class", "btn btn-sm py-0 px-1 btn-primary")
-      .should("have.length", 5)
-      .should("be.not.disabled");
-
-    //check that entity Context menu is correctly handled
-    cy.get('[data-testid="highlight-entities-button"]').first().click();
-
-    cy.wait(1000);
-
-    //check the opened entity context menu
-    cy.get('[data-testid="context-sidebar"]')
-      .should("exist")
-      .should("be.visible");
-
-    cy.get(".accordion-button")
-      .should("exist")
-      .should("be.visible")
-      .should("have.length.gte", 4)
-      .first()
-      .should("have.class", "show")
-      .should("contain", "Node Information");
-
-    cy.get(".accordion-collapse")
-      .should("exist")
-      .should("be.visible")
-      .should("have.class", "show");
-
-    infoTable = cy.get(".accordion-collapse").find(".table");
-
-    infoTable
-      .should("exist")
-      .should("be.visible")
-      .should("have.class", "table");
-
-    tableRows = infoTable.find("tbody tr");
-
-    tableRows.should("have.length", 6);
-
-    tableRows.each((row) => {
-      const cells = cy.wrap(row).find("td");
-      cells.should("have.length", 2);
-    });
-
-    cy.get(".accordion-button")
-      .eq(1)
-      .should("exist")
-      .should("be.visible")
-      .contains("Authority Hints List")
-      .click();
-
-    cy.wait(1000);
-
-    cy.get('[data-testid="add-remove-entities-button"]')
-      .should("exist")
-      .should("be.visible")
-      .should("have.length.gte", 1)
-      .should("have.length.lte", 5)
-      .first()
-      .should("have.class", "btn btn-sm py-0 px-1 btn-danger");
-
-    cy.get(".accordion-button").first().click();
-
-    cy.get(".accordion-button").eq(1).click();
-
-    //check the jwt accordion
-    cy.get(".accordion-button").eq(2).click();
-
-    cy.get('[data-testid="entity-configuration-view-schema-validation-table-payload"]')
-      .should("exist")
-      .should("be.visible")
-      .contains("Invalid Payload Schema");
-
-    cy.get('[data-testid="entity-configuration-view-schema-validation-table-payload"]')
-      .find("tbody tr")
-      .should("have.length", 1);
-
-    cy.get('[data-testid="copy-raw-jwt-button"]')
-      .should("exist")
-      .should("be.visible")
-      .should("have.class", "btn btn-primary btn-icon btn-xs py-1 px-1")
-      .contains("Copy raw JWT");
-
-    cy.get('[data-testid="jwt-tabs"]')
-      .should("exist")
-      .should("be.visible")
-      .should("have.class", "nav nav-tabs auto");
-
-    cy.get('[data-testid="jwt-header-tab"]')
-      .should("exist")
-      .should("be.visible")
-      .should("have.class", "nav-link active")
-      .contains("Header");
-
-    cy.get('[data-testid="jwt-payload-tab"]')
-      .should("exist")
-      .should("be.visible")
-      .should("have.class", "nav-link")
-      .contains("Payload");
-
-    cy.get('[data-testid="jwt-header-tab-content"]')
-      .should("exist")
-      .should("be.visible")
-      .should("have.class", "tab-pane fade show active");
-
-    cy.get("#entity-configuration-view-nav-payload-tab").click();
-
-    cy.get('[data-testid="jwt-payload-tab-content"]')
-      .should("exist")
-      .should("be.visible")
-      .should("have.class", "tab-pane fade active show");
-
-    cy.get(".accordion-button").eq(2).click();
-
-    //check trust marks accordion
-    cy.get(".accordion-button")
-      .eq(3)
-      .should("exist")
-      .should("be.visible")
-      .contains("Trust Marks")
-      .click();
-
-    cy.get('[data-testid="trust-mark"]')
-      .should("exist")
-      .should("be.visible")
-      .should("have.length.gte", 1)
-      .first()
-      .click();
-
-    cy.get('[data-testid="save-button"]')
-      .should("exist")
-      .should("be.visible")
-      .should(
-        "have.class",
-        "btn btn-primary btn-sm py-1 px-2 mt-2 _headerText_1hr40_10",
-      )
-      .contains("Save View")
-      .click();
-
-    cy.get("#save-title-modal-input-value")
-      .should("exist")
-      .should("be.visible")
-      .should("have.class", "form-control")
-      .type("Cypress view");
-
-    cy.get('[data-testid="modal-dismiss-button"]')
-      .should("exist")
-      .should("be.visible")
-      .should("have.class", "btn btn-outline-primary btn-sm")
-      .contains("Cancel");
-
-    cy.get('[data-testid="modal-accept-button"]')
-      .should("exist")
-      .should("be.visible")
-      .should("have.class", "btn btn-primary btn-sm")
-      .contains("Save")
-      .click();
-  });
-
-  it("Restore checks passes", () => {
-    cy.visit("http://localhost:5173/", {
+    installFederationIntercept(fixtures);
+    cy.visit(`/graphView?node=${encodeURIComponent(TRUST_ANCHOR)}`, {
       onBeforeLoad(win) {
         Object.defineProperty(win.navigator, "language", {
           value: "en-US",
@@ -357,59 +53,200 @@ describe("Openid Federation Browser spec", () => {
       },
     });
 
-    cy.get('[data-testid="restore-session-link"]')
-      .should("exist")
+    cy.get('[data-testid="context-sidebar"]', { timeout: 10000 }).should(
+      "be.visible",
+    );
+    cy.get('[data-testid="node-context-sidebar"]').should("exist");
+
+    cy.get(".accordion-button").should("have.length", 4);
+    cy.get(".accordion-button")
+      .first()
+      .should("have.class", "show")
+      .and("contain", "Node information");
+    cy.get(".accordion-collapse")
+      .first()
       .should("be.visible")
-      .click();
+      .and("have.class", "show");
+    cy.get(".accordion-collapse")
+      .first()
+      .find("tbody tr")
+      .should("have.length", 6);
 
-    cy.get("#input-value").should("exist").should("have.class", "upload");
+    cy.contains("button", "Immediate subordinates list")
+      .scrollIntoView()
+      .click({ scrollBehavior: false });
+    cy.get("#immediate-subordinates-list-collapse").should(
+      "have.class",
+      "show",
+    );
+    cy.get('[data-testid="entity-item"]', { timeout: 10000 }).should(
+      "have.length",
+      5,
+    );
+    cy.get("#add-all-entities-button")
+      .should("contain", "Add all these 5 in page")
+      .then(($btn) => {
+        $btn[0].click();
+      });
 
-    cy.get('[data-testid="restore-upload-button"]')
-      .should("exist")
-      .should("be.visible")
-      .should("have.class", "btn btn-primary btn-sm py-2 px-4")
-      .should("have.attr", "disabled");
+    cy.get("#warning-modal").should("be.visible");
+    cy.get("#warning-modal")
+      .find('[data-testid="warning-modal-accept-button"]')
+      .should("contain", "Continue")
+      .click({ scrollBehavior: false });
+    cy.get('[data-testid="warning-modal"]').should("not.be.visible");
 
-    cy.get('[data-testid="from-file-tab"]')
-      .should("exist")
-      .should("be.visible")
-      .should("have.class", "nav-link active");
+    cy.get("#add-all-entities-button", { timeout: 15000 }).should(
+      "contain",
+      "Add all these 0 in page",
+    );
+    cy.get('[data-testid="add-remove-entities-button"]').should(
+      "have.length",
+      5,
+    );
+    cy.get('[data-testid="highlight-entities-button"]')
+      .first()
+      .should("not.be.disabled")
+      .scrollIntoView()
+      .click({ scrollBehavior: false });
 
-    cy.get('[data-testid="from-previous-tab"]')
-      .should("exist")
-      .should("be.visible")
-      .should("have.class", "nav-link")
-      .click();
+    cy.get(".accordion-button", { timeout: 10000 }).should(
+      "have.length.gte",
+      4,
+    );
+    cy.get(".accordion-button").eq(1).should("contain", "Authority Hints list");
+    cy.get(".accordion-button")
+      .eq(2)
+      .scrollIntoView()
+      .click({ scrollBehavior: false });
 
-    cy.get('[data-testid="session-table"]')
-      .should("exist")
-      .should("be.visible");
+    cy.get('[data-testid="entity-configuration-view-header-section"]')
+      .scrollIntoView()
+      .should("contain", "Header")
+      .and("be.visible");
+    cy.get('[data-testid="entity-configuration-view-payload-section"]')
+      .should("contain", "Payload")
+      .and("be.visible");
+    cy.get("#entity-configuration-collapse")
+      .find('[data-testid="jwt-tabs"]')
+      .should("not.exist");
+    cy.get('[data-testid="entity-configuration-view-header-section"]')
+      .closest(".container")
+      .find('[data-testid="copy-raw-jwt-button"]')
+      .should("contain", "Copy raw JWT");
+    cy.get('[data-testid="entity-configuration-view-header-copy"]').should(
+      "have.attr",
+      "aria-label",
+      "Copy header",
+    );
+    cy.get('[data-testid="entity-configuration-view-payload-copy"]').should(
+      "have.attr",
+      "aria-label",
+      "Copy payload",
+    );
 
-    cy.get('[data-testid="session-row"]')
-      .should("exist")
-      .should("be.visible")
-      .should("have.length.gte", 1);
+    cy.get(".accordion-button")
+      .eq(3)
+      .should("contain", "Entity Configuration checks")
+      .scrollIntoView()
+      .click({ scrollBehavior: false });
+    cy.get('[data-testid="entity-configuration-schema-select"]')
+      .should("have.value", "openid-federation-1.0")
+      .find("option")
+      .first()
+      .should("have.text", "OpenID Federation 1.0");
+    cy.get('[data-testid="entity-configuration-schema-select"] option').should(
+      "contain",
+      "OIDC SPID/CIE",
+    );
+    cy.get(
+      '[data-testid="entity-configuration-checks-schema-validation-table-payload"]',
+    )
+      .scrollIntoView()
+      .should("contain", "Valid Payload schema");
+    cy.get('[data-testid="entity-configuration-schema-select"]').select(
+      "oidc-spid-cie",
+    );
+    cy.get(
+      '[data-testid="entity-configuration-checks-schema-validation-table-payload"]',
+    ).should("contain", "Invalid Payload schema");
+    cy.get('[data-testid="entity-configuration-schema-select"]').select(
+      "openid-federation-1.0",
+    );
+    cy.get(
+      '[data-testid="entity-configuration-checks-schema-validation-table-payload"]',
+    ).should("contain", "Valid Payload schema");
+    cy.get(
+      '[data-testid="entity-configuration-checks-schema-validation-table-header"]',
+    ).should("contain", "Header schema");
 
-    cy.get('[data-testid="session-name"]')
-      .should("exist")
-      .should("be.visible")
-      .contains("Cypress view");
+    cy.get(".accordion-button")
+      .eq(4)
+      .should("contain", "Trust Marks")
+      .scrollIntoView()
+      .click({ scrollBehavior: false });
+    cy.get('[data-testid="trust-mark"]').should("have.length.gte", 1);
 
-    cy.get('[data-testid="delete-session-button"]')
-      .should("exist")
-      .should("be.visible")
-      .should("have.class", "btn-icon btn-sm py-0 px-1 btn-danger")
-      .contains("Delete");
+    cy.get('[data-testid="save-button"]')
+      .should("contain", "Save view")
+      .scrollIntoView()
+      .click({ scrollBehavior: false });
+    cy.get("#save-title-modal-input-value").type("Cypress view");
+    cy.get("#save-title-modal.show")
+      .find("button.btn-primary")
+      .should("have.length", 1)
+      .click({ scrollBehavior: false });
+  });
 
+  it("switches the UI to Italian labels", () => {
+    visitHome();
+
+    cy.get('[data-testid="lang-menu-toggle"]').click();
+    cy.get('[data-testid="lang-option-it"]').click();
+    cy.document().its("documentElement.lang").should("eq", "it");
+    cy.contains("h2", "Inserisci un URL di Trust Anchor").should("be.visible");
+    cy.contains("h2", "Seleziona un Trust Anchor preconfigurato").should(
+      "be.visible",
+    );
+    cy.get('[data-testid="submit-button"]').should("contain", "Invia");
+    cy.get('[data-testid="restore-session-link"]').should(
+      "contain",
+      "Importa backup",
+    );
+  });
+
+  it("restores a saved session without depending on the previous test", () => {
+    installFederationIntercept(fixtures);
+    cy.visit("/", {
+      onBeforeLoad(win) {
+        Object.defineProperty(win.navigator, "language", {
+          value: "en-US",
+          configurable: true,
+        });
+        // The previous test stores Italian in ofb.lang, which overrides navigator.language.
+        win.localStorage.setItem("ofb.lang", "en");
+      },
+    });
+
+    cy.window().then((win) => {
+      win.localStorage.setItem(
+        "session-Cypress view",
+        JSON.stringify({
+          screenShot:
+            "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==",
+          graph: JSON.stringify({ nodes: [TRUST_ANCHOR], edges: [] }),
+          date: 1700000000,
+        }),
+      );
+    });
+
+    cy.get('[data-testid="restore-session-link"]').should("be.visible").click();
+    cy.get('[data-testid="restore-upload-button"]').should("be.disabled");
+    cy.get('[data-testid="from-previous-tab"]').click();
+    cy.get('[data-testid="session-name"]').should("contain", "Cypress view");
     cy.get('[data-testid="restore-session-button"]')
-      .should("exist")
-      .should("be.visible")
-      .should("have.class", "btn-icon btn-sm py-0 px-1 btn-success")
-      .contains("Restore")
+      .should("contain", "Restore")
       .click();
-
-    cy.wait(1000);
-
-    cy.get("canvas").first().should("exist").should("be.visible");
+    cy.get("canvas", { timeout: 10000 }).first().should("be.visible");
   });
 });

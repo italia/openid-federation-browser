@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react-swc";
 import checker from "vite-plugin-checker";
 
@@ -9,13 +9,18 @@ export default defineConfig({
     outDir: "build",
     chunkSizeWarningLimit: 5120,
   },
+  test: {
+    environment: "node",
+    include: ["src/**/*.test.ts"],
+    setupFiles: ["src/testSetup.ts"],
+  },
   plugins: [
     react(),
     checker({
       typescript: true,
       eslint: {
         useFlatConfig: true,
-        lintCommand: 'eslint -c ./eslint.config.mjs "./src/**///*.{ts,tsx}"',
+        lintCommand: 'eslint -c ./eslint.config.mjs "./src/**/*.{ts,tsx}"',
       },
     }),
   ],

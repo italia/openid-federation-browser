@@ -1,0 +1,373 @@
+/* Chrome aligned with official_resources disco.html / it-wallet.html */
+
+.app-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+}
+
+.app-shell > .it-header-wrapper {
+  flex-shrink: 0;
+}
+
+.app-main {
+  position: relative;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+}
+
+.it-header-slim-wrapper.bg-primary {
+  background-color: #004d99 !important;
+}
+
+.it-header-slim-wrapper.bg-primary .navbar-brand,
+.it-header-slim-wrapper.bg-primary .navbar-brand strong {
+  font-size: 14px !important;
+  font-weight: 400 !important;
+  color: #fff;
+}
+
+.it-header-slim-wrapper.bg-primary
+  .it-header-lang-dropdown
+  .nav-link.dropdown-toggle,
+.it-header-slim-wrapper.bg-primary
+  .it-header-lang-dropdown
+  button.nav-link.dropdown-toggle {
+  color: #fff !important;
+  font-size: 0.875rem;
+  font-weight: 400;
+  padding: 0.35rem 0.25rem;
+  border: none;
+  background: transparent !important;
+  box-shadow: none;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  text-transform: none;
+}
+
+.it-header-slim-wrapper.bg-primary
+  .it-header-lang-dropdown
+  .nav-link.dropdown-toggle:hover,
+.it-header-slim-wrapper.bg-primary
+  .it-header-lang-dropdown
+  .nav-link.dropdown-toggle:focus,
+.it-header-slim-wrapper.bg-primary
+  .it-header-lang-dropdown
+  button.nav-link.dropdown-toggle:hover,
+.it-header-slim-wrapper.bg-primary
+  .it-header-lang-dropdown
+  button.nav-link.dropdown-toggle:focus {
+  color: #fff !important;
+  background: transparent !important;
+}
+
+.it-header-slim-wrapper.bg-primary
+  .it-header-lang-dropdown
+  .nav-link.dropdown-toggle::after,
+.it-header-slim-wrapper.bg-primary
+  .it-header-lang-dropdown
+  button.nav-link.dropdown-toggle::after {
+  display: none !important;
+}
+
+.it-header-slim-wrapper.bg-primary .it-header-lang-dropdown .nav-link .icon,
+.it-header-slim-wrapper.bg-primary
+  .it-header-lang-dropdown
+  button.nav-link
+  .icon {
+  color: #fff;
+  fill: currentColor;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  transition: transform 0.3s;
+  transform-origin: center;
+}
+
+.it-header-slim-wrapper.bg-primary
+  .it-header-lang-dropdown
+  .nav-link.dropdown-toggle[aria-expanded="true"]
+  > .icon:last-of-type,
+.it-header-slim-wrapper.bg-primary
+  .it-header-lang-dropdown
+  button.nav-link.dropdown-toggle[aria-expanded="true"]
+  > .icon:last-of-type {
+  transform: scaleY(-1);
+}
+
+.it-header-slim-wrapper
+  .it-header-slim-wrapper-content
+  .it-header-lang-dropdown
+  .dropdown-menu {
+  top: calc(100% + 0.75rem) !important;
+  right: 0 !important;
+  left: auto !important;
+  bottom: auto !important;
+  z-index: 1050;
+  min-width: 11rem;
+}
+
+.it-header-lang-dropdown {
+  position: relative;
+}
+
+.it-header-lang-dropdown .dropdown-menu .dropdown-item,
+.it-header-lang-dropdown .dropdown-menu .dropdown-item.active,
+.it-header-lang-dropdown .dropdown-menu .dropdown-item:active {
+  font-weight: 400;
+}
+
+.it-header-lang-dropdown .link-list-wrapper ul.link-list li button.list-item {
+  font-size: 1rem;
+  line-height: 2rem;
+  display: block;
+  width: 100%;
+  padding: 0.25rem 1.5rem;
+  text-align: left;
+  text-decoration: none;
+  position: relative;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+  font-family: inherit;
+  font-weight: inherit;
+  color: inherit;
+  appearance: none;
+}
+
+.it-header-lang-dropdown
+  .link-list-wrapper
+  ul.link-list
+  li
+  button.list-item
+  span {
+  color: hsl(210deg, 100%, 40%);
+  display: inline-block;
+  margin-right: 1.5rem;
+  line-height: normal;
+}
+
+.it-header-lang-dropdown
+  .link-list-wrapper
+  ul.link-list
+  li
+  button.list-item:hover:not(.disabled)
+  span {
+  color: hsl(210deg, 100%, 40%);
+  text-decoration: underline;
+}
+
+.it-header-lang-dropdown
+  .link-list-wrapper
+  ul.link-list
+  li
+  button.list-item.active
+  span,
+.it-header-lang-dropdown
+  .link-list-wrapper
+  ul.link-list
+  li
+  button.list-item.active:hover
+  span {
+  color: hsl(210deg, 100%, 15%);
+  text-decoration: none;
+}
+
+.it-header-lang-dropdown .dropdown-menu button.dropdown-item.active,
+.it-header-lang-dropdown .dropdown-menu button.dropdown-item:active,
+.it-header-lang-dropdown .dropdown-menu button.dropdown-item:hover,
+.it-header-lang-dropdown .dropdown-menu button.dropdown-item:focus {
+  background-color: transparent;
+  color: inherit;
+}
+
+.it-header-slim-wrapper .it-header-slim-right-zone {
+  display: flex;
+  align-items: stretch;
+  align-self: stretch;
+  gap: 0;
+  height: auto;
+}
+
+.it-header-slim-wrapper .header-github.btn-full {
+  width: auto;
+  flex: 0 0 auto;
+  align-self: stretch;
+  justify-content: flex-start;
+  height: auto;
+  margin: 0;
+  border-radius: 0;
+}
+
+.it-header-slim-wrapper .it-header-lang-dropdown {
+  display: flex;
+  align-items: center;
+  margin-left: 1.5rem;
+}
+
+.header-app-title {
+  font-family: "Titillium Web", HelveticaNeue, "Helvetica Neue", Helvetica,
+    Arial, "Lucida Grande", sans-serif;
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.2;
+  color: #fff;
+  margin: 0;
+  min-width: 0;
+}
+
+.it-header-slim-wrapper.bg-primary .header-app-title a {
+  color: #fff;
+  text-decoration: none;
+}
+
+.it-header-slim-wrapper.bg-primary .header-app-title a:hover,
+.it-header-slim-wrapper.bg-primary .header-app-title a:focus {
+  color: #fff;
+  text-decoration: underline;
+}
+
+.app-header-navbar {
+  background: #fff;
+  border-bottom: 1px solid #d9dadb;
+}
+
+.app-header-navbar > .container {
+  padding-left: calc(var(--bs-gutter-x, 2rem) * 1 + 0.5rem);
+}
+
+.app-header-navbar .navbar {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.app-header-navbar .navbar-nav {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: stretch;
+}
+
+.app-header-navbar .nav-link {
+  color: #0066cc;
+  font-family: "Titillium Web", sans-serif;
+  font-weight: 600;
+  font-size: 1rem;
+  padding: 0.85rem 1.15rem;
+  text-decoration: none;
+}
+
+.app-header-navbar .nav-link:hover,
+.app-header-navbar .nav-link:focus {
+  color: #004d99;
+  text-decoration: underline;
+}
+
+.app-header-navbar .nav-link.active {
+  color: #004d99;
+  box-shadow: inset 0 -3px 0 #0066cc;
+  text-decoration: none;
+}
+
+.app-header-navbar .nav-link .badge {
+  font-size: 0.75rem;
+  font-weight: 600;
+  vertical-align: text-top;
+}
+
+/* React replaces className on click and drops Bootstrap Italia's
+   focus--mouse marker, so the black ring comes back. Hide it for
+   pointer focus; keyboard focus (:focus-visible) keeps the ring. */
+:focus:not(:focus-visible) {
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+.app-header-navbar .nav-link.active:focus:not(:focus-visible) {
+  box-shadow: inset 0 -3px 0 #0066cc !important;
+}
+
+#page-footer {
+  margin: 0;
+  padding: 0.25rem 0;
+  background-color: #004c99;
+  color: #fff;
+  width: 100%;
+  flex-shrink: 0;
+}
+
+#page-footer > .container {
+  padding-left: calc(var(--bs-gutter-x, 2rem) * 1 + 0.5rem);
+}
+
+#page-footer a {
+  color: #fff;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.5rem;
+  line-height: 1.2;
+  padding: 0;
+}
+
+#page-footer a:hover,
+#page-footer a:focus {
+  color: #fff;
+  text-decoration: underline;
+}
+
+@media (max-width: 991.98px) {
+  .header-app-title {
+    font-size: 1.25rem;
+    flex: 1 1 auto;
+    max-width: calc(100% - 4.5rem);
+    margin-right: 0.5rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  header .it-header-slim-wrapper-content .navbar-brand {
+    display: block;
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: calc(100% - 4.5rem);
+    margin-right: 0.5rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  #page-footer .d-flex.flex-wrap {
+    flex-direction: column;
+    align-items: flex-start !important;
+    gap: 0.5rem;
+  }
+
+  #page-footer .d-flex.flex-wrap a {
+    margin-right: 0 !important;
+  }
+
+  .it-header-slim-wrapper .header-github.btn-primary,
+  .it-header-slim-wrapper .header-github.btn-primary:hover,
+  .it-header-slim-wrapper .header-github.btn-primary:focus,
+  .it-header-slim-wrapper .header-github.btn-primary:active {
+    background-color: transparent !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+  }
+
+  .it-header-slim-wrapper .header-github .rounded-icon {
+    background-color: transparent !important;
+  }
+
+  .it-header-slim-wrapper .header-github .icon.icon-primary {
+    fill: #fff !important;
+  }
+}

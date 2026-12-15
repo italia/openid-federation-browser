@@ -1,15 +1,16 @@
 import React from "react";
 import { IconAtom } from "./Icon";
 import { useState } from "react";
-import { FormattedMessage } from "react-intl";
+import { FormattedMessage, useIntl } from "react-intl";
 import axios, { AxiosError } from "axios";
 import { PaginatedListAtom } from "./PaginatedList";
 import style from "../css/ContextMenu.module.css";
+import { loggedFromThrown, ModalErrorHandler } from "../lib/errors";
 
 export interface TrustMarkListingProps {
   id: string;
   trustMarkListUrl: string;
-  onModalError: (details?: string[]) => void;
+  onModalError: ModalErrorHandler;
 }
 
 export const TrustMarkListing = ({
@@ -17,19 +18,18 @@ export const TrustMarkListing = ({
   trustMarkListUrl,
   onModalError,
 }: TrustMarkListingProps) => {
+  const intl = useIntl();
   const [sub, setSub] = useState("");
   const [trustMarkID, setTrustMarkID] = useState("");
   const [trustMarkedList, setTrustMarkedList] = useState<string[]>([]);
 
   const ItemsRenderer = ({ items }: { items: string[] }) => {
     return (
-      <table style={{ listStyleType: "none", width: "100%" }}>
+      <table className="table table-sm table-hover align-middle mb-0 inspection-data">
         <tbody>
           {items.map((item, index) => (
             <tr key={index}>
-              <td>
-                <div className={`row justify-content-center`}>{item}</div>
-              </td>
+              <td>{item}</td>
             </tr>
           ))}
         </tbody>
@@ -56,19 +56,22 @@ export const TrustMarkListing = ({
       setTrustMarkedList(response.data);
     } catch (error) {
       const response = (error as AxiosError).response;
+      const logged = loggedFromThrown("fetch", error, trustMarkListUrl);
 
       if (response?.status === 400) {
-        const errorData = response?.data as { error_description: string };
-        onModalError([errorData.error_description]);
+        const errorData = response?.data as { error_description?: string };
+        const message = errorData.error_description || logged.message;
+        onModalError([message], [{ ...logged, message }]);
         return;
       }
 
-      onModalError([response?.statusText || "Unknown error"]);
+      const message = response?.statusText || logged.message || "Unknown error";
+      onModalError([message], [{ ...logged, message }]);
     }
   };
 
   return (
-    <div style={{ padding: "12px" }}>
+    <div className="py-2">
       <div className="container">
         <div className="row mt-1">
           <div className="col-11">
@@ -77,7 +80,9 @@ export const TrustMarkListing = ({
               className={`form-control ${style.contextAccordinText}`}
               id={`${id}-trustMarkID`}
               onChange={(e) => setTrustMarkID(e.target.value)}
-              placeholder={"Trust Mark ID"}
+              placeholder={intl.formatMessage({
+                id: "trust_mark_id_placeholder",
+              })}
             />
           </div>
         </div>
@@ -89,7 +94,9 @@ export const TrustMarkListing = ({
               className={`form-control ${style.contextAccordinText}`}
               id={`${id}-sub`}
               onChange={(e) => setSub(e.target.value)}
-              placeholder={"Subordinate"}
+              placeholder={intl.formatMessage({
+                id: "subordinate_placeholder",
+              })}
             />
           </div>
         </div>
@@ -98,8 +105,8 @@ export const TrustMarkListing = ({
           <div className="col-3">
             <button
               className="btn btn-primary btn-icon btn-xs py-1 px-1"
-              title="Search"
-              aria-label="Search"
+              title={intl.formatMessage({ id: "search" })}
+              aria-label={intl.formatMessage({ id: "search" })}
               onClick={() => fetchItems()}
               disabled={trustMarkID === ""}
             >

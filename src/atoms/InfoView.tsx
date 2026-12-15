@@ -1,6 +1,5 @@
 import React from "react";
 import { FormattedMessage } from "react-intl";
-import style from "../css/ContextMenu.module.css";
 
 export interface InfoViewProps {
   id: string;
@@ -9,21 +8,15 @@ export interface InfoViewProps {
 
 export const InfoView = ({ id, infos }: InfoViewProps) => {
   const toRow = (info: (string | number)[], index: number) => (
-    <tr className={style.contextAccordinText} key={`${id}-info${index}`}>
-      <td
-        style={{
-          whiteSpace: "nowrap",
-        }}
-      >
-        {<FormattedMessage id={info[0].toString()} />}
-      </td>
+    <tr key={`${id}-info${index}`}>
+      <th scope="row">{<FormattedMessage id={info[0].toString()} />}</th>
       <td>{info[1]}</td>
     </tr>
   );
 
   return (
-    <div className="container" style={{ padding: "14px 24px" }}>
-      <table className="table">
+    <div className="container py-2">
+      <table className="table table-sm align-middle mb-0 inspection-kv">
         <tbody>{infos.map(toRow)}</tbody>
       </table>
     </div>

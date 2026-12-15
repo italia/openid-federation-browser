@@ -91,18 +91,22 @@ export interface EntityConfiguration {
   startNode?: boolean;
 }
 
+export interface TrustMark {
+  id: string;
+  header: JWTHeader;
+  payload: jose.JWTPayload;
+  jwt: string;
+  valid: boolean;
+  invalidReason?: string;
+}
+
 export interface NodeInfo {
   ec: EntityConfiguration;
   istanciatedFrom?: string;
   immDependants: string[];
   startNode?: boolean;
   type: EntityType;
-  trustMarks?: {
-    id: string;
-    header: Record<string, string>;
-    payload: Record<string, string | Record<string, string>>;
-    jwt: string;
-  }[];
+  trustMarks?: TrustMark[];
 }
 
 type MetadataValue = string | string[] | { [key: string]: string };

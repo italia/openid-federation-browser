@@ -28,6 +28,8 @@ Please remember to bypass CORS restrictions using a web browser addon or proxy b
 
 To install and run the OpenID Federation Browser, follow these steps documented in [here](SETUP.md).
 
+Published releases are available as a container image on GHCR. See [Run with Docker](SETUP.md#run-with-docker).
+
 ## Usage
 
 - **Configure the Trust Anchor**: Submit the https URL of the Trust Anchor to use and optionally its Federation Entity Keys in JWK format.
@@ -47,7 +49,7 @@ We welcome contributions to the OpenID Federation Browser project! Here’s how 
 The project uses JSON schemas to inspect entities. If you want to contribute to the schema definitions, you can find the current schemas here:
 
 - [Schema.ts](https://github.com/italia/openid-federation-browser/blob/db5efe73ca4ae0ae8c8a1189e1c415718c9357d4/src/lib/openid-federation/schema.ts#L4)
-- [Entity Configuration Schema](https://github.com/italia/openid-federation-browser/blob/db5efe73ca4ae0ae8c8a1189e1c415718c9357d4/src/lib/openid-federation/schemas/entityConfiguration.schema.json#L4)
+- [Entity Configuration Schemas](https://github.com/italia/openid-federation-browser/tree/main/src/lib/openid-federation/schemas/entity-configuration)
 - [Subordinate Statement Schema](https://github.com/italia/openid-federation-browser/blob/db5efe73ca4ae0ae8c8a1189e1c415718c9357d4/src/lib/openid-federation/schemas/subordinateStatement.schema.json#L4)
 
 Feel free to propose changes or improvements by opening a Pull Request (PR).
@@ -86,12 +88,13 @@ For the correct functioning it's necessary install a CORS Plugin (see [here](htt
 Open a PR adding your favorite Trust Anchors [here](src/assets/trustAnchorsList.json).
 
 ### Direct Link to an Entity
+
 You can link directly to an entity using a url with the query param `node` as follows:
-```https://italia.github.io/openid-federation-browser/dynamicUrl?node=https%3A%2F%2Fpre.ta.wallet.ipzs.it```
+`https://italia.github.io/openid-federation-browser/dynamicUrl?node=https%3A%2F%2Fpre.ta.wallet.ipzs.it`
 
 ## Deployments
- 
-A working setup of **OpenID Federation Browser** has been dewployed at [Trust Anchor for IT Wallet](https://pre.ta.wallet.ipzs.it) (pre-production environment).  
+
+A working setup of **OpenID Federation Browser** has been dewployed at [Trust Anchor for IT Wallet](https://pre.ta.wallet.ipzs.it) (pre-production environment).
 
 ## License
 

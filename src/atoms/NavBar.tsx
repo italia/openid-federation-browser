@@ -1,12 +1,35 @@
-import React from "react";
-import { FormattedMessage } from "react-intl";
-import { Link } from "react-router-dom";
-import { useLocation } from "react-router-dom";
-import { useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
+import { FormattedMessage, useIntl } from "react-intl";
+import { Link, useLocation } from "react-router-dom";
+import { useErrorLog } from "../lib/errorLog";
+
+const NAV_ITEMS = [
+  {
+    to: "/insertUrl",
+    messageId: "insert_trust_node_url_option",
+    testId: "insert-trust-url-link",
+  },
+  {
+    to: "/insertEntityUrl",
+    messageId: "insert_entity_node_url_option",
+    testId: "insert-entity-url-link",
+  },
+  {
+    to: "/restoreSession",
+    messageId: "restore_session_label",
+    testId: "restore-session-link",
+  },
+] as const;
 
 export const NavBarAtom = () => {
+  const intl = useIntl();
   const location = useLocation();
-  const [hasGraphInitialized, setHasGraphInitialized] = useState(false);
+  const { errors } = useErrorLog();
+  const [hasGraphInitialized, setHasGraphInitialized] = useState(
+    () =>
+      sessionStorage.getItem("currentSession") !== null ||
+      sessionStorage.getItem("trustAnchorUrl") !== null,
+  );
 
   useEffect(() => {
     if (location.pathname === "/graphView") {
@@ -14,76 +37,96 @@ export const NavBarAtom = () => {
     }
   }, [location.pathname]);
 
+  const isActive = (path: string) =>
+    location.pathname === path ||
+    (path === "/insertUrl" &&
+      (location.pathname === "/" || location.pathname === "/listUrl"));
+
+  const showCurrentView =
+    hasGraphInitialized || location.pathname === "/graphView";
+  const showErrorConsole =
+    showCurrentView ||
+    location.pathname === "/errorConsole" ||
+    errors.length > 0;
+
   return (
-    <div className="it-header-navbar-wrapper">
-      <div className="container-xxl">
+    <div className="it-header-navbar-wrapper app-header-navbar">
+      <div className="container">
         <div className="row">
           <div className="col-12">
             <nav
               className="navbar navbar-expand-lg has-megamenu"
-              aria-label="Navigazione principale"
+              aria-label={intl.formatMessage({ id: "main_navigation" })}
             >
-              <div
-                className="navbar-collapsable"
-                id="nav1"
-                style={{ display: "none" }}
-              >
-                <div className="menu-wrapper">
-                  <ul
-                    className="navbar-nav titillium-web-bold"
-                    style={{ fontSize: "18px !important" }}
-                  >
-                    <li className="nav-item">
+              <div className="menu-wrapper">
+                <ul className="navbar-nav titillium-web-bold">
+                  {NAV_ITEMS.map((item) => (
+                    <li className="nav-item" key={item.to}>
                       <Link
-                        className={`nav-link ${location.pathname === "/insertUrl" ? "active" : ""}`}
-                        to="/insertUrl"
-                        data-testid="insert-entity-url-link"
+                        className={`nav-link${isActive(item.to) ? " active" : ""}`}
+                        to={item.to}
+                        aria-current={isActive(item.to) ? "page" : undefined}
+                        data-testid={item.testId}
                       >
-                        <span style={{ padding: "2px 24px" }}>
-                          <FormattedMessage id="insert_trust_node_url_option" />
+                        <span>
+                          <FormattedMessage id={item.messageId} />
                         </span>
                       </Link>
                     </li>
+                  ))}
+                  {showCurrentView && (
                     <li className="nav-item">
                       <Link
-                        className={`nav-link ${location.pathname === "/listUrl" ? "active" : ""}`}
-                        to="/listUrl"
-                        data-testid="list-entity-url-link"
+                        className={`nav-link${location.pathname === "/graphView" ? " active" : ""}`}
+                        to="/graphView"
+                        aria-current={
+                          location.pathname === "/graphView"
+                            ? "page"
+                            : undefined
+                        }
+                        data-testid="current-view-link"
                       >
-                        <FormattedMessage id="select_trust_node_url_option" />
-                      </Link>
-                    </li>
-                    <li className="nav-item">
-                      <Link
-                        className={`nav-link ${location.pathname === "/insertEntityUrl" ? "active" : ""}`}
-                        to="/insertEntityUrl"
-                        data-testid="insert-entity-url-link"
-                      >
-                        <FormattedMessage id="insert_entity_node_url_option" />
-                      </Link>
-                    </li>
-                    <li className="nav-item">
-                      <Link
-                        className={`nav-link ${location.pathname === "/restoreSession" ? "active" : ""}`}
-                        to="/restoreSession"
-                        data-testid="restore-session-link"
-                      >
-                        <FormattedMessage id="restore_session_label" />
-                      </Link>
-                    </li>
-                    {hasGraphInitialized && (
-                      <li className="nav-item">
-                        <Link
-                          className={`nav-link ${location.pathname === "/graphView" ? "active" : ""}`}
-                          to="/graphView"
-                          data-testid="current-view-link"
-                        >
+                        <span>
                           <FormattedMessage id="current_view_label" />
-                        </Link>
-                      </li>
-                    )}
-                  </ul>
-                </div>
+                        </span>
+                      </Link>
+                    </li>
+                  )}
+                  {showErrorConsole && (
+                    <li className="nav-item">
+                      <Link
+                        className={`nav-link${location.pathname === "/errorConsole" ? " active" : ""}`}
+                        to="/errorConsole"
+                        aria-current={
+                          location.pathname === "/errorConsole"
+                            ? "page"
+                            : undefined
+                        }
+                        aria-label={
+                          errors.length > 0
+                            ? intl.formatMessage(
+                                { id: "error_console_link_label" },
+                                { count: errors.length },
+                              )
+                            : undefined
+                        }
+                        data-testid="error-console-link"
+                      >
+                        <span>
+                          <FormattedMessage id="error_console_label" />
+                          {errors.length > 0 && (
+                            <span
+                              className="badge rounded-pill bg-danger ms-2"
+                              data-testid="error-console-count"
+                            >
+                              {errors.length}
+                            </span>
+                          )}
+                        </span>
+                      </Link>
+                    </li>
+                  )}
+                </ul>
               </div>
             </nav>
           </div>

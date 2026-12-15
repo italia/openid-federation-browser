@@ -1,0 +1,56 @@
+import axios from "axios";
+import { describe, expect, it } from "vitest";
+import { describeError, loggedFromDetailLine } from "./errors";
+
+describe("describeError", () => {
+  it("keeps status, url and response body for an HTTP failure", () => {
+    const config = {
+      url: "https://rp.example/.well-known/openid-federation",
+      headers: new axios.AxiosHeaders(),
+    };
+    const error = new axios.AxiosError(
+      "Request failed with status code 404",
+      "ERR_BAD_REQUEST",
+      config,
+      null,
+      {
+        status: 404,
+        statusText: "Not Found",
+        headers: {},
+        config,
+        data: {
+          error: "not_found",
+          error_description: "Unknown entity",
+        },
+      },
+    );
+
+    const described = describeError(error);
+
+    expect(described.message).toBe("Unknown entity");
+    expect(described.detail).toContain("HTTP 404 Not Found");
+    expect(described.detail).toContain(
+      "https://rp.example/.well-known/openid-federation",
+    );
+    expect(described.detail).toContain("ERR_BAD_REQUEST");
+    expect(described.detail).toContain("not_found");
+  });
+
+  it("keeps the stack of a plain error", () => {
+    const error = new Error("Invalid subordinate list response");
+    const described = describeError(error);
+
+    expect(described.message).toBe("Invalid subordinate list response");
+    expect(described.detail).toContain("Invalid subordinate list response");
+  });
+
+  it("splits an entity dialog line into entity and message", () => {
+    expect(
+      loggedFromDetailLine("https://rp.example - Network Error"),
+    ).toMatchObject({
+      source: "discovery",
+      entity: "https://rp.example",
+      message: "Network Error",
+    });
+  });
+});
