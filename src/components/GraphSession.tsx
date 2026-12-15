@@ -6,6 +6,7 @@ import React, {
   useState,
 } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
+import { useIntl } from "react-intl";
 import { GraphCanvasRef, InternalGraphEdge, InternalGraphNode } from "reagraph";
 import {
   discoverNode,
@@ -30,6 +31,8 @@ import {
   sameEntity,
   showModal,
 } from "../lib/utils";
+import { loggedFromThrown, ModalErrorHandler } from "../lib/errors";
+import { useErrorLog } from "../lib/errorLog";
 
 export interface GraphSessionValue {
   canvasRef: React.RefObject<GraphCanvasRef | null>;
@@ -52,7 +55,7 @@ export interface GraphSessionValue {
   onExport: () => void;
   onTCCopy: () => void;
   onNodesRemove: (entities: string[]) => void;
-  onModalError: (details?: string[]) => void;
+  onModalError: ModalErrorHandler;
   onEdgeAdd: (nodeA: string, nodeB: string) => void;
   onEdgeRemove: (id: string) => void;
   onNodesAdd: (nodes: string[]) => void;
@@ -89,6 +92,7 @@ export const GraphSessionProvider = ({
 }: {
   children: React.ReactNode;
 }) => {
+  const intl = useIntl();
   const canvasRef = useRef<GraphCanvasRef | null>(null);
   const [update, setUpdate] = useState(false);
   const [nodes, setNodes] = useState<GraphNode[]>([]);
@@ -111,6 +115,7 @@ export const GraphSessionProvider = ({
   const [sidebarVisible, setSidebarVisible] = useState(false);
   const [, setSearchParams] = useSearchParams();
   const location = useLocation();
+  const { record, recordLines } = useErrorLog();
 
   const updateGraph = ({ nodes: nextNodes, edges: nextEdges }: Graph) => {
     setNodes(nextNodes);
@@ -139,7 +144,12 @@ export const GraphSessionProvider = ({
   };
 
   const saveSession = (name: string) => {
-    setNotification(`Saved: ${name.replace("session-", "")}`);
+    setNotification(
+      intl.formatMessage(
+        { id: "saved_session" },
+        { name: name.replace("session-", "") },
+      ),
+    );
     persistSession(canvasRef.current?.exportCanvas() as string);
     showNotification();
   };
@@ -156,7 +166,7 @@ export const GraphSessionProvider = ({
   const onTCCopy = () => {
     if (!tc) return;
     navigator.clipboard.writeText(tc);
-    setNotification("Trust Chain copied to clipboard");
+    setNotification(intl.formatMessage({ id: "trust_chain_copied" }));
     showNotification();
   };
 
@@ -164,7 +174,10 @@ export const GraphSessionProvider = ({
     updateGraph(_removeEntities({ nodes, edges }, entities));
   };
 
-  const onModalError = (details?: string[]) => {
+  const onModalError: ModalErrorHandler = (details, logged) => {
+    if (logged && logged.length > 0) record(logged);
+    else recordLines(details);
+
     if (isModalShowed("error-modal")) {
       const failed = [...(details || []), ...(errorDetails || [])];
       setErrorModalText(
@@ -286,18 +299,36 @@ export const GraphSessionProvider = ({
 
     if (view) {
       importView(view)
-        .then(({ graph, errors }) => {
+        .then(({ graph, errors: importErrors }) => {
           setUpdate(false);
-          if (errors.length > 0 && !isModalShowed("error-modal")) {
-            setErrorModalText(new Error("Failed to load some entities"));
-            setErrorDetails(
-              errors.map((e) => `${e[0]} - ${JSON.stringify(e[1])}`),
+          if (importErrors.length > 0) {
+            record(
+              importErrors.map(([entity, error]) =>
+                loggedFromThrown("import", error, entity),
+              ),
             );
-            showModal("error-modal");
+            if (!isModalShowed("error-modal")) {
+              setErrorModalText(
+                new Error(
+                  intl.formatMessage({ id: "failed_to_load_some_entities" }),
+                ),
+              );
+              setErrorDetails(
+                importErrors.map(
+                  ([entity, error]) => `${entity} - ${error.message}`,
+                ),
+              );
+              showModal("error-modal");
+            }
           }
           updateGraph(graph);
         })
-        .catch(() => onModalError(["Failed to load the current session"]));
+        .catch((error) =>
+          onModalError(
+            [intl.formatMessage({ id: "failed_to_load_current_session" })],
+            [loggedFromThrown("import", error)],
+          ),
+        );
       return;
     }
 
@@ -309,7 +340,12 @@ export const GraphSessionProvider = ({
       searchType === "entity" ? traverseUp(url) : discoverNode(url);
     discoveryGraph
       .then(updateGraph)
-      .catch((e) => onModalError([`${url} - ${e.message}`]));
+      .catch((e) =>
+        onModalError(
+          [`${url} - ${e.message}`],
+          [loggedFromThrown("discovery", e, url)],
+        ),
+      );
     setUpdate(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [update]);
@@ -324,6 +360,9 @@ export const GraphSessionProvider = ({
         setFailedNodes([...failedNodes, discovery]);
         onModalError(
           result.failed.map((f) => `${f.entity} - ${f.error.message}`),
+          result.failed.map((f) =>
+            loggedFromThrown("discovery", f.error, f.entity),
+          ),
         );
         setDiscoveryQueue(rest);
       }
@@ -395,14 +434,24 @@ export const GraphSessionProvider = ({
       downloadJsonFile(exportView({ nodes, edges }, staticExport)),
     saveNamedSession: (name: string) => {
       sessionStorage.setItem("currentSessionName", `session-${name}`);
-      setNotification(`Saved: ${name.replace("session-", "")}`);
+      setNotification(
+        intl.formatMessage(
+          { id: "saved_session" },
+          { name: name.replace("session-", "") },
+        ),
+      );
       persistSession(canvasRef.current?.exportCanvas() as string);
       showNotification();
     },
     addEntity: (entityID: string) => {
       discoverNode(entityID, { nodes, edges })
         .then(updateGraph)
-        .catch((e) => onModalError([`${entityID} - ${e.message}`]));
+        .catch((e) =>
+          onModalError(
+            [`${entityID} - ${e.message}`],
+            [loggedFromThrown("discovery", e, entityID)],
+          ),
+        );
     },
     isValidUrl,
     openNodeMenu: (nodeId: string) => {

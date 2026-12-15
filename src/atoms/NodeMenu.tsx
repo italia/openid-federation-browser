@@ -23,6 +23,7 @@ import {
   timestampToLocaleString,
 } from "../lib/utils";
 import style from "../css/ContextMenu.module.css";
+import { ModalErrorHandler } from "../lib/errors";
 
 export interface NodeMenuProps {
   data: GraphNode;
@@ -34,7 +35,7 @@ export interface NodeMenuProps {
   isFailed: (node: string) => boolean;
   isDisconnected: (node: string) => boolean;
   onSelection: (node: string) => void;
-  onModalError: (message?: string[]) => void;
+  onModalError: ModalErrorHandler;
 }
 
 export const NodeMenuAtom = ({

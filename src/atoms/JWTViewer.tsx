@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import style from "../css/ContextMenu.module.css";
 import { IconAtom } from "./Icon";
-import { FormattedMessage } from "react-intl";
+import { FormattedMessage, useIntl } from "react-intl";
 import { CodeViewer } from "./CodeViewer";
 
 type SchemaValidity = "UNKNOWN" | "VALID" | "INVALID";
@@ -29,6 +29,7 @@ export const JWTViewer = ({
   schemaUrl,
   headerSchemaUrl,
 }: ECViewerProps) => {
+  const intl = useIntl();
   const [schemaValidity, setSchemaValidity] =
     useState<SchemaValidity>("UNKNOWN");
   const [validationError, setValidationError] = useState<string | undefined>(
@@ -175,8 +176,8 @@ export const JWTViewer = ({
         <div className="col-4">
           <button
             className="btn btn-primary btn-icon btn-xs py-1 px-1"
-            title="Discovery"
-            aria-label="Discovery"
+            title={intl.formatMessage({ id: "copy_raw_jwt" })}
+            aria-label={intl.formatMessage({ id: "copy_raw_jwt" })}
             onClick={() => navigator.clipboard.writeText(raw)}
             data-testid="copy-raw-jwt-button"
           >

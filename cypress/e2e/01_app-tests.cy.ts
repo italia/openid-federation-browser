@@ -62,7 +62,7 @@ describe("Openid Federation Browser spec", () => {
     cy.get(".accordion-button")
       .first()
       .should("have.class", "show")
-      .and("contain", "Node Information");
+      .and("contain", "Node information");
     cy.get(".accordion-collapse")
       .first()
       .should("be.visible")
@@ -72,7 +72,7 @@ describe("Openid Federation Browser spec", () => {
       .find("tbody tr")
       .should("have.length", 6);
 
-    cy.contains("button", "Immediate Subordinates List").click({
+    cy.contains("button", "Immediate subordinates list").click({
       scrollBehavior: false,
     });
     cy.get("#immediate-subordinates-list-collapse").should(
@@ -84,7 +84,7 @@ describe("Openid Federation Browser spec", () => {
       5,
     );
     cy.get("#add-all-entities-button")
-      .should("contain", "Add all this 5 in page")
+      .should("contain", "Add all these 5 in page")
       .then(($btn) => {
         $btn[0].click();
       });
@@ -98,7 +98,7 @@ describe("Openid Federation Browser spec", () => {
 
     cy.get("#add-all-entities-button", { timeout: 15000 }).should(
       "contain",
-      "Add all this 0 in page",
+      "Add all these 0 in page",
     );
     cy.get('[data-testid="add-remove-entities-button"]').should(
       "have.length",
@@ -114,7 +114,7 @@ describe("Openid Federation Browser spec", () => {
       "have.length.gte",
       4,
     );
-    cy.get(".accordion-button").eq(1).should("contain", "Authority Hints List");
+    cy.get(".accordion-button").eq(1).should("contain", "Authority Hints list");
     cy.get(".accordion-button")
       .eq(2)
       .scrollIntoView()
@@ -124,7 +124,7 @@ describe("Openid Federation Browser spec", () => {
       '[data-testid="entity-configuration-view-schema-validation-table-payload"]',
     )
       .scrollIntoView()
-      .should("contain", "Payload Schema");
+      .should("contain", "Payload schema");
     cy.get("#entity-configuration-view-nav-header-tab")
       .closest(".container")
       .find('[data-testid="copy-raw-jwt-button"]')
@@ -155,7 +155,7 @@ describe("Openid Federation Browser spec", () => {
     cy.get('[data-testid="trust-mark"]').should("have.length.gte", 1);
 
     cy.get('[data-testid="save-button"]')
-      .should("contain", "Save View")
+      .should("contain", "Save view")
       .scrollIntoView()
       .click({ scrollBehavior: false });
     cy.get("#save-title-modal-input-value").type("Cypress view");
@@ -163,6 +163,23 @@ describe("Openid Federation Browser spec", () => {
       .find("button.btn-primary")
       .should("have.length", 1)
       .click({ scrollBehavior: false });
+  });
+
+  it("switches the UI to Italian labels", () => {
+    visitHome();
+
+    cy.get('[data-testid="lang-menu-toggle"]').click();
+    cy.get('[data-testid="lang-option-it"]').click();
+    cy.document().its("documentElement.lang").should("eq", "it");
+    cy.contains("h2", "Inserisci un URL di Trust Anchor").should("be.visible");
+    cy.contains("h2", "Seleziona un Trust Anchor preconfigurato").should(
+      "be.visible",
+    );
+    cy.get('[data-testid="submit-button"]').should("contain", "Invia");
+    cy.get('[data-testid="restore-session-link"]').should(
+      "contain",
+      "Importa backup",
+    );
   });
 
   it("restores a saved session without depending on the previous test", () => {

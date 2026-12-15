@@ -1,16 +1,26 @@
 .bodyContainer {
+  flex: 1 1 auto;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 0;
 }
 
 .bodyElement {
-  margin-top: 5%;
-  width: 50rem;
+  margin-top: 2.5rem;
+  margin-bottom: 2.5rem;
+  width: min(50rem, 100%);
+  padding-left: 1rem;
+  padding-right: 1rem;
 }
 
 .graphAtom {
   position: relative;
-  height: 90vh;
-  width: 100vw;
+  flex: 1 1 auto;
+  align-self: stretch;
+  width: 100%;
+  min-height: 28rem;
+  height: 100%;
 }

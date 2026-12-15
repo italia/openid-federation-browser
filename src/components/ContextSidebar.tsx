@@ -35,11 +35,11 @@ export const ContextSideBar = () => {
       style={{
         border: "solid hsl(210,4%,78%)",
         backgroundColor: "hsl(0, 0%, 96%)",
-        height: "88%",
+        height: "100%",
         zIndex: 10,
         position: "absolute",
         minWidth: "34rem",
-        top: "110px",
+        top: "0",
         left: "0px",
         width: "34rem",
         overflowY: "scroll",

@@ -1,16 +1,17 @@
 import React from "react";
 import { IconAtom } from "./Icon";
 import { useState } from "react";
-import { FormattedMessage } from "react-intl";
+import { FormattedMessage, useIntl } from "react-intl";
 import axios, { AxiosError } from "axios";
 import style from "../css/ContextMenu.module.css";
+import { loggedFromThrown, ModalErrorHandler } from "../lib/errors";
 
 export interface SubAdvanceFilterProps {
   id: string;
   subordinateUrl: string;
   originalList: string[];
   onListChange: (list: string[]) => void;
-  showModalError: (details?: string[]) => void;
+  showModalError: ModalErrorHandler;
 }
 
 export const SubAdvanceFiltersAtom = ({
@@ -20,6 +21,7 @@ export const SubAdvanceFiltersAtom = ({
   onListChange,
   showModalError,
 }: SubAdvanceFilterProps) => {
+  const intl = useIntl();
   const [trustMarked, setTrustMarked] = useState(false);
   const [intermediate, setIntermediate] = useState(false);
   const [entityType, setEntityType] = useState("");
@@ -52,14 +54,17 @@ export const SubAdvanceFiltersAtom = ({
       onListChange(response.data);
     } catch (error) {
       const response = (error as AxiosError).response;
+      const logged = loggedFromThrown("fetch", error, subordinateUrl);
 
       if (response?.status === 400) {
-        const errorData = response?.data as { error_description: string };
-        showModalError([errorData.error_description]);
+        const errorData = response?.data as { error_description?: string };
+        const message = errorData.error_description || logged.message;
+        showModalError([message], [{ ...logged, message }]);
         return;
       }
 
-      showModalError([response?.statusText || "Unknown error"]);
+      const message = response?.statusText || logged.message || "Unknown error";
+      showModalError([message], [{ ...logged, message }]);
     }
   };
 
@@ -112,7 +117,9 @@ export const SubAdvanceFiltersAtom = ({
               className={`form-control ${style.contextAccordinText}`}
               id={`${id}-trustMarkID`}
               onChange={(e) => setTrustMarkID(e.target.value)}
-              placeholder={"Trust Mark ID"}
+              placeholder={intl.formatMessage({
+                id: "trust_mark_id_placeholder",
+              })}
             />
           </div>
         </div>
@@ -124,7 +131,9 @@ export const SubAdvanceFiltersAtom = ({
               className={`form-control ${style.contextAccordinText}`}
               id={`${id}-entityType`}
               onChange={(e) => setEntityType(e.target.value)}
-              placeholder={"Entity Type"}
+              placeholder={intl.formatMessage({
+                id: "entity_type_placeholder",
+              })}
             />
           </div>
         </div>
@@ -133,8 +142,8 @@ export const SubAdvanceFiltersAtom = ({
           <div className="col-3">
             <button
               className="btn btn-primary btn-icon btn-xs py-1 px-1"
-              title="Search"
-              aria-label="Search"
+              title={intl.formatMessage({ id: "search" })}
+              aria-label={intl.formatMessage({ id: "search" })}
               onClick={() => fetchItems()}
             >
               <IconAtom
@@ -150,8 +159,8 @@ export const SubAdvanceFiltersAtom = ({
           <div className="col-3">
             <button
               className="btn btn-warning btn-icon btn-xs py-1 px-1"
-              title="Discovery"
-              aria-label="Discovery"
+              title={intl.formatMessage({ id: "restore" })}
+              aria-label={intl.formatMessage({ id: "restore" })}
               onClick={() => restoreItems()}
             >
               <IconAtom

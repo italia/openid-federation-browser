@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import ReactPaginate from "react-paginate";
 import style from "../css/ContextMenu.module.css";
-import { FormattedMessage } from "react-intl";
+import { FormattedMessage, useIntl } from "react-intl";
 import { IconAtom } from "./Icon";
 
 export interface PaginatedListAtomProps {
@@ -14,6 +14,8 @@ export interface PaginatedListAtomProps {
   ItemsRenderer: React.ComponentType<{ items: any[] }>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   filterFn: ((item: any, filterValue: string) => boolean) | undefined;
+  filterPlaceholderId?: string;
+  wrapperClassName?: string;
 }
 
 export const PaginatedListAtom = ({
@@ -22,7 +24,10 @@ export const PaginatedListAtom = ({
   ItemsRenderer,
   filterFn,
   onItemsFiltered,
+  filterPlaceholderId = "filter_subordinates_by_entity_id",
+  wrapperClassName = "it-list-wrapper container",
 }: PaginatedListAtomProps) => {
+  const intl = useIntl();
   const [itemOffset, setItemOffset] = useState(0);
   const [searchValue, setSearchValue] = useState("");
   const [currentItems, setCurrentItems] = useState(items);
@@ -71,15 +76,15 @@ export const PaginatedListAtom = ({
   }, [items]);
 
   return (
-    <div className={`it-list-wrapper container`} style={{ width: "100%" }}>
+    <div className={wrapperClassName} style={{ width: "100%" }}>
       {filterFn && (
         <div className="row justify-content-md-start">
           <div className="col-md-12">
             <input
               type="text"
               className={`form-control ${style.contextAccordinText}`}
-              id="input-value"
-              placeholder="Filter Subordinates By Entity ID"
+              id="list-filter"
+              placeholder={intl.formatMessage({ id: filterPlaceholderId })}
               onChange={changeSearchValue}
               value={searchValue}
             />
@@ -102,7 +107,7 @@ export const PaginatedListAtom = ({
             pageRangeDisplayed={3}
             pageCount={pageCount}
             renderOnZeroPageCount={null}
-            forcePage={currentPage}
+            forcePage={pageCount > 0 ? currentPage : undefined}
             previousLabel={
               <span>
                 <IconAtom

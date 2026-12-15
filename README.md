@@ -28,6 +28,8 @@ Please remember to bypass CORS restrictions using a web browser addon or proxy b
 
 To install and run the OpenID Federation Browser, follow these steps documented in [here](SETUP.md).
 
+Published releases are available as a container image on GHCR. See [Run with Docker](SETUP.md#run-with-docker).
+
 ## Usage
 
 - **Configure the Trust Anchor**: Submit the https URL of the Trust Anchor to use and optionally its Federation Entity Keys in JWK format.

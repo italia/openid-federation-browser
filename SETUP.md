@@ -19,6 +19,37 @@ To run the software in local run:
 
 After the initialization the page will be available to http://localhost:5173
 
+## Run with Docker
+
+Each published GitHub release builds the image and pushes it to GitHub Container Registry. For this repository the image is `ghcr.io/italia/openid-federation-browser`. A stable release is tagged with the version (`0.17.0`), the major.minor (`0.17`), the git tag, and `latest`. A pre-release gets the version tags but does not move `latest`.
+
+```bash
+docker pull ghcr.io/italia/openid-federation-browser:latest
+docker run --rm -p 8081:80 ghcr.io/italia/openid-federation-browser:latest
+```
+
+The application is then available at http://localhost:8081.
+
+The package is private until its visibility is set to public in the GitHub package settings. A private package requires `docker login ghcr.io` before `docker pull`.
+
+To build the image yourself instead:
+
+```bash
+docker build -t openid-federation-browser .
+docker run --rm -p 8081:80 openid-federation-browser
+```
+
+`VITE_*` options are read when the image is built, not when the container starts. Pass the ones you need as build arguments (the same names as in `.env`):
+
+```bash
+docker build -t openid-federation-browser \
+  --build-arg VITE_GITHUB_URL=https://github.com/italia/openid-federation-browser \
+  --build-arg VITE_CORS_PROXY=https://corsproxy.io/?url= \
+  .
+```
+
+The container serves the static interface. Requests the browser makes to federation endpoints are still subject to CORS. Use a browser extension or a CORS proxy, as described in [CORS restriction](#cors-restriction).
+
 ## Build and deploy
 
 ### Page options

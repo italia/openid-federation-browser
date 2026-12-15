@@ -4,7 +4,7 @@ import { PaginatedListAtom } from "../atoms/PaginatedList";
 import { getSessionsList, restoreSession } from "../lib/utils";
 import { deleteSession } from "../lib/utils";
 import { useState } from "react";
-import { FormattedMessage } from "react-intl";
+import { FormattedMessage, useIntl } from "react-intl";
 import { ViewImportAtom } from "../atoms/ViewImport";
 import { timestampToLocaleString } from "../lib/utils";
 import { Session } from "../lib/types";
@@ -13,6 +13,7 @@ import bodyStyle from "../css/BodyComponent.module.css";
 import style from "../css/ContextMenu.module.css";
 
 export const RestoreView = () => {
+  const intl = useIntl();
   const navigate = useNavigate();
   const [sessions, setSessions] = useState<Session[]>(getSessionsList());
 
@@ -110,10 +111,10 @@ export const RestoreView = () => {
                         restoreSession(d.sessionName);
                         navigate("/graphView", { replace: true });
                       }}
-                      text="Restore"
-                      title="Load"
+                      text={intl.formatMessage({ id: "restore" })}
+                      title={intl.formatMessage({ id: "load" })}
                       btnClassName="btn-icon btn-sm py-0 px-1 btn-success"
-                      ariaLabel="Load"
+                      ariaLabel={intl.formatMessage({ id: "load" })}
                       iconID="#it-plus"
                       textClassName={style.contextAccordinButton}
                       style={{ width: "90px" }}
@@ -126,9 +127,9 @@ export const RestoreView = () => {
                         deleteSession(d.sessionName);
                         setSessions(getSessionsList());
                       }}
-                      text="Delete"
-                      title="Delete"
-                      ariaLabel="Delete"
+                      text={intl.formatMessage({ id: "delete" })}
+                      title={intl.formatMessage({ id: "delete" })}
+                      ariaLabel={intl.formatMessage({ id: "delete" })}
                       iconID="#it-minus"
                       btnClassName="btn-icon btn-sm py-0 px-1 btn-danger"
                       textClassName={style.contextAccordinButton}

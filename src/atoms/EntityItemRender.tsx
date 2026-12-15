@@ -1,4 +1,5 @@
 import React from "react";
+import { useIntl } from "react-intl";
 import { Button } from "./Button";
 import { truncateMiddle } from "../lib/utils";
 import style from "../css/ContextMenu.module.css";
@@ -61,8 +62,12 @@ export const EntityItemsRenderer = ({
     return () => addEntities(dep);
   };
 
-  const renderer = ({ items }: { items: string[] }) => {
+  const Renderer = ({ items }: { items: string[] }) => {
+    const intl = useIntl();
     const notDiscoverdNumber = items.filter((i) => !isDiscovered(i)).length;
+    const discoveryLabel = intl.formatMessage({ id: "discovery" });
+    const highlightLabel = intl.formatMessage({ id: "highlight" });
+    const removeLabel = intl.formatMessage({ id: "remove" });
 
     return (
       <>
@@ -79,7 +84,9 @@ export const EntityItemsRenderer = ({
                   <div className="col-md-auto">
                     {isInDiscoveryQueue(dep) ? (
                       <div className="progress-spinner progress-spinner-double size-sm progress-spinner-active">
-                        <span className="visually-hidden">Loading...</span>
+                        <span className="visually-hidden">
+                          {intl.formatMessage({ id: "loading" })}
+                        </span>
                       </div>
                     ) : (
                       <Button
@@ -87,8 +94,8 @@ export const EntityItemsRenderer = ({
                         action={getButtonAction(dep)}
                         iconID={getButtonIcon(dep)}
                         btnClassName={`btn-sm py-0 px-1 ${getButtonColor(dep)}`}
-                        title="Remove"
-                        ariaLabel="Remove"
+                        title={removeLabel}
+                        ariaLabel={removeLabel}
                         disabled={isFailed(dep)}
                       />
                     )}
@@ -99,8 +106,8 @@ export const EntityItemsRenderer = ({
                       action={() => onSelection(dep)}
                       iconID="#it-pin"
                       btnClassName="btn-sm py-0 px-1 btn-primary"
-                      title="Highlight"
-                      ariaLabel="Highlight"
+                      title={highlightLabel}
+                      ariaLabel={highlightLabel}
                       disabled={!isDiscovered(dep)}
                     />
                   </div>
@@ -124,9 +131,12 @@ export const EntityItemsRenderer = ({
                 action={() => addEntities(items)}
                 iconID="#it-plus"
                 btnClassName="btn-sm py-0 px-1 btn-primary"
-                title="Discovery"
-                ariaLabel="Discovery"
-                text={`Add all this ${notDiscoverdNumber} in page`}
+                title={discoveryLabel}
+                ariaLabel={discoveryLabel}
+                text={intl.formatMessage(
+                  { id: "add_all_in_page" },
+                  { count: notDiscoverdNumber },
+                )}
                 disabled={notDiscoverdNumber === 0}
               />
             </div>
@@ -136,9 +146,9 @@ export const EntityItemsRenderer = ({
                 action={removeAllEntities}
                 iconID="#it-restore"
                 btnClassName="btn-sm py-0 px-1 btn-danger"
-                title="Discovery"
-                ariaLabel="Discovery"
-                text="Remove All"
+                title={discoveryLabel}
+                ariaLabel={discoveryLabel}
+                text={intl.formatMessage({ id: "remove_all" })}
               />
             </div>
             <div className="col-md-auto">
@@ -148,9 +158,9 @@ export const EntityItemsRenderer = ({
                 iconID="#it-plus-circle"
                 btnClassName="btn-sm py-0 px-1 btn-outline-primary"
                 iconClassName="icon-xs icon-primary"
-                title="Discovery"
-                ariaLabel="Discovery"
-                text="Add all filtered"
+                title={discoveryLabel}
+                ariaLabel={discoveryLabel}
+                text={intl.formatMessage({ id: "add_all_filtered" })}
               />
             </div>
           </div>
@@ -159,5 +169,5 @@ export const EntityItemsRenderer = ({
     );
   };
 
-  return renderer;
+  return Renderer;
 };
