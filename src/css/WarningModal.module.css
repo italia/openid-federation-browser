@@ -1,0 +1,45 @@
+.scrollBody {
+  max-height: min(50vh, 22rem);
+  overflow-y: auto;
+}
+
+:global(.modal-footer).footerWithOption {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+:global(.modal-footer) > .suppressOption {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  width: auto;
+  margin: 0 0 0.65rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid #5c6f82;
+  border-radius: 4px;
+  background: #f2f7fc;
+  color: #1a1a1a;
+  cursor: pointer;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.suppressInput {
+  appearance: auto !important;
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0 !important;
+  flex: 0 0 auto;
+  accent-color: #0066cc;
+  opacity: 1 !important;
+  position: static !important;
+  left: auto !important;
+  top: auto !important;
+}
+
+.footerActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
