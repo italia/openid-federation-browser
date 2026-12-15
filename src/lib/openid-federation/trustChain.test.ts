@@ -253,6 +253,130 @@ describe("importView", () => {
     expect(imported.graph.nodes[0].info.ec.valid).toBe(true);
     expect(imported.graph.nodes[0].info.ec.invalidReason).toBeUndefined();
   });
+
+  it("imports an entity when one of its claims has the wrong shape", async () => {
+    const entity = "https://static.example";
+    const { publicKey, privateKey } = await generateKeyPair("ES256");
+    const jwk = jsonToPublicKey({
+      ...(await exportJWK(publicKey)),
+      kid: "static",
+      alg: "ES256",
+    } as unknown as { [key: string]: string });
+    const payload = {
+      iss: entity,
+      sub: entity,
+      iat: 1,
+      exp: Math.floor(Date.now() / 1000) + 3600,
+      jwks: { keys: [jwk] },
+      metadata: { federation_entity: { contacts: null } },
+    };
+    const jwt = await new SignJWT(payload as unknown as JWTPayload)
+      .setProtectedHeader({
+        alg: "ES256",
+        kid: "static",
+        typ: "entity-statement+jwt",
+      })
+      .sign(privateKey);
+
+    const imported = await importView(
+      JSON.stringify({
+        nodes: [
+          {
+            id: entity,
+            label: entity,
+            info: {
+              type: "Trust Anchor",
+              immDependants: [],
+              ec: {
+                entity,
+                jwt,
+                valid: false,
+                header: {
+                  alg: "ES256",
+                  kid: "static",
+                  typ: "entity-statement+jwt",
+                },
+                payload,
+                subordinates: {},
+              },
+            },
+          },
+          {
+            id: "https://odd.example",
+            label: "https://odd.example",
+            info: {
+              type: "Leaf",
+              immDependants: [],
+              ec: {
+                entity: "https://odd.example",
+                jwt: "not-a-jwt",
+                valid: true,
+                header: { alg: "ES256", kid: "k", typ: "entity-statement+jwt" },
+                payload: {
+                  iss: "https://odd.example",
+                  sub: "https://odd.example",
+                  jwks: { keys: "nope" },
+                },
+                subordinates: {},
+              },
+            },
+          },
+        ],
+        edges: [],
+      }),
+    );
+
+    expect(imported.errors).toEqual([]);
+    expect(imported.graph.nodes.map((node) => node.id)).toEqual([
+      entity,
+      "https://odd.example",
+    ]);
+    expect(imported.graph.nodes[0].info.ec.valid).toBe(true);
+    expect(imported.graph.nodes[0].info.ec.payload.metadata).toEqual({
+      federation_entity: { contacts: null },
+    });
+    expect(imported.graph.nodes[1].info.ec.valid).toBe(false);
+  });
+
+  it("imports the remaining entities when one entry is not an entity", async () => {
+    const imported = await importView(
+      JSON.stringify({
+        nodes: [
+          { label: "broken" },
+          {
+            id: "https://kept.example",
+            label: "https://kept.example",
+            info: {
+              type: "Leaf",
+              immDependants: [],
+              ec: {
+                entity: "https://kept.example",
+                jwt: "not-a-jwt",
+                valid: true,
+                header: { alg: "ES256", kid: "k", typ: "entity-statement+jwt" },
+                payload: {
+                  iss: "https://kept.example",
+                  sub: "https://kept.example",
+                },
+                subordinates: {},
+              },
+            },
+          },
+        ],
+        edges: [{ source: 1 }],
+      }),
+    );
+
+    expect(imported.graph.nodes.map((node) => node.id)).toEqual([
+      "https://kept.example",
+    ]);
+    expect(
+      imported.errors.map(([label, error]) => [label, error.message]),
+    ).toEqual([
+      ["broken", "Invalid entity"],
+      ["edge 1", "Invalid edge"],
+    ]);
+  });
 });
 
 describe("trustMarkIdentifier", () => {

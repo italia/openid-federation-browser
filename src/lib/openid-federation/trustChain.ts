@@ -21,17 +21,11 @@ import { entityStore } from "../entity-store";
 import { Graph, GraphEdge, GraphNode } from "../graph-data/types";
 import { fromNodeInfo, genEdge, updateGraph } from "../graph-data/utils";
 import { setEntityType } from "./utils";
-import { checkViewValidity } from "./utils";
 import {
   createSerialQueue,
   withDiscoveryRequest,
   withDiscoveryTask,
 } from "./requestPool";
-import Ajv from "ajv";
-import schema from "../graph-data/graph.schema.json";
-
-const schemaValidator = new Ajv().compile(schema);
-
 const cors_proxy = import.meta.env.VITE_CORS_PROXY || "";
 
 /** A hung fetch keeps its pool slot only until this deadline. */
@@ -357,34 +351,83 @@ const verifyDiscoveredTrustMarks = async (
   return verified;
 };
 
+const markUnverified = (
+  target: { valid: boolean; invalidReason?: string },
+  error: unknown,
+) => {
+  target.valid = false;
+  target.invalidReason =
+    error instanceof Error ? error.message : "Invalid entity";
+};
+
 const reverifyStaticGraph = async (graph: Graph): Promise<Graph> => {
   for (const node of graph.nodes) {
-    node.info.ec.valid = false;
-    node.info.ec.invalidReason = undefined;
-    await validateEntityConfiguration(node.info.ec);
+    const ec = node.info?.ec;
+    if (!ec) continue;
+    try {
+      ec.valid = false;
+      ec.invalidReason = undefined;
+      await validateEntityConfiguration(ec);
+    } catch (error) {
+      markUnverified(ec, error);
+    }
   }
 
   for (const node of graph.nodes) {
-    for (const tm of node.info.trustMarks || []) {
-      tm.valid = false;
-      tm.invalidReason = undefined;
-      await verifyTrustMark(
-        tm,
-        await issuerKeysFromGraph(String(tm.payload?.iss || ""), graph),
-        node.info.ec.entity,
-      );
+    const info = node.info;
+    if (!info?.ec) continue;
+    const trustMarks = Array.isArray(info.trustMarks) ? info.trustMarks : [];
+    for (const tm of trustMarks) {
+      try {
+        tm.valid = false;
+        tm.invalidReason = undefined;
+        await verifyTrustMark(
+          tm,
+          await issuerKeysFromGraph(String(tm.payload?.iss || ""), graph),
+          info.ec.entity,
+        );
+      } catch (error) {
+        markUnverified(tm, error);
+      }
     }
 
-    for (const statement of Object.values(node.info.ec.subordinates || {})) {
+    const subordinates = info.ec.subordinates;
+    if (!subordinates || typeof subordinates !== "object") continue;
+    for (const statement of Object.values(subordinates)) {
+      if (!statement || typeof statement !== "object") continue;
+      try {
+        const superior = graph.nodes.find(
+          (candidate) =>
+            candidate.info?.ec?.valid &&
+            sameEntity(
+              candidate.info.ec.payload?.iss || candidate.id,
+              statement.payload?.iss || "",
+            ),
+        );
+        if (!superior?.info?.ec) {
+          statement.valid = false;
+          statement.invalidReason = "No key found";
+          continue;
+        }
+        await validateSubordinateStatement(
+          statement,
+          superior.info.ec,
+          statement.payload?.sub,
+        );
+      } catch (error) {
+        markUnverified(statement, error);
+      }
+    }
+  }
+
+  for (const edge of graph.edges) {
+    const statement = edge.subStatement;
+    if (!statement) continue;
+    try {
       const superior = graph.nodes.find(
-        (candidate) =>
-          candidate.info.ec.valid &&
-          sameEntity(
-            candidate.info.ec.payload?.iss || candidate.id,
-            statement.payload?.iss || "",
-          ),
+        (node) => node.info?.ec?.valid && sameEntity(node.id, edge.source),
       );
-      if (!superior) {
+      if (!superior?.info?.ec) {
         statement.valid = false;
         statement.invalidReason = "No key found";
         continue;
@@ -392,26 +435,11 @@ const reverifyStaticGraph = async (graph: Graph): Promise<Graph> => {
       await validateSubordinateStatement(
         statement,
         superior.info.ec,
-        statement.payload?.sub,
+        edge.target,
       );
+    } catch (error) {
+      markUnverified(statement, error);
     }
-  }
-
-  for (const edge of graph.edges) {
-    if (!edge.subStatement) continue;
-    const superior = graph.nodes.find(
-      (node) => node.info.ec.valid && sameEntity(node.id, edge.source),
-    );
-    if (!superior) {
-      edge.subStatement.valid = false;
-      edge.subStatement.invalidReason = "No key found";
-      continue;
-    }
-    await validateSubordinateStatement(
-      edge.subStatement,
-      superior.info.ec,
-      edge.target,
-    );
   }
 
   return graph;
@@ -486,10 +514,61 @@ export const exportView = (
   );
 };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const entryLabel = (value: unknown, index: number, kind: "node" | "edge") => {
+  if (isRecord(value)) {
+    if (typeof value.id === "string" && value.id.length > 0) return value.id;
+    if (typeof value.label === "string" && value.label.length > 0)
+      return value.label;
+    if (typeof value.source === "string" && typeof value.target === "string")
+      return `${value.source}-${value.target}`;
+  }
+  return `${kind} ${index + 1}`;
+};
+
+const importStaticView = async (
+  rawNodes: unknown[],
+  rawEdges: unknown[],
+): Promise<{ graph: Graph; errors: [string, Error][] }> => {
+  const errors: [string, Error][] = [];
+  const nodes: GraphNode[] = [];
+
+  rawNodes.forEach((raw, index) => {
+    if (!isRecord(raw) || typeof raw.id !== "string" || raw.id.length === 0) {
+      errors.push([
+        entryLabel(raw, index, "node"),
+        new Error("Invalid entity"),
+      ]);
+      return;
+    }
+    nodes.push(raw as unknown as GraphNode);
+  });
+
+  const edges: GraphEdge[] = [];
+  rawEdges.forEach((raw, index) => {
+    if (
+      !isRecord(raw) ||
+      typeof raw.source !== "string" ||
+      typeof raw.target !== "string"
+    ) {
+      errors.push([entryLabel(raw, index, "edge"), new Error("Invalid edge")]);
+      return;
+    }
+    edges.push(raw as unknown as GraphEdge);
+  });
+
+  return {
+    graph: await reverifyStaticGraph({ nodes, edges }),
+    errors,
+  };
+};
+
 export const importView = async (
   view: string,
 ): Promise<{ graph: Graph; errors: [string, Error][] }> => {
-  let parsed;
+  let parsed: unknown;
 
   try {
     parsed = JSON.parse(view);
@@ -497,22 +576,44 @@ export const importView = async (
     throw new Error("Not a valid JSON");
   }
 
+  if (!isRecord(parsed) || !Array.isArray(parsed.nodes))
+    throw new Error("Invalid view data");
   if (parsed.nodes.length === 0) throw new Error("Empty view data");
+  if (!Array.isArray(parsed.edges)) throw new Error("Invalid view data");
 
-  if (typeof parsed.nodes[0] === "object") {
-    const staticSchemaCheck = schemaValidator(parsed);
-    if (!staticSchemaCheck) {
-      throw new Error("Invalid view data");
+  if (parsed.nodes.some((node) => isRecord(node)))
+    return importStaticView(parsed.nodes, parsed.edges);
+
+  const errors: [string, Error][] = [];
+  const entityIds: string[] = [];
+  parsed.nodes.forEach((raw, index) => {
+    if (typeof raw !== "string" || raw.length === 0) {
+      errors.push([
+        entryLabel(raw, index, "node"),
+        new Error("Invalid entity"),
+      ]);
+      return;
     }
-    return { graph: await reverifyStaticGraph(parsed as Graph), errors: [] };
-  }
+    entityIds.push(raw);
+  });
 
-  parsed = parsed as {
-    nodes: string[];
-    edges: { source: string; target: string }[];
+  const viewEdges: { source: string; target: string }[] = [];
+  parsed.edges.forEach((raw, index) => {
+    if (
+      !isRecord(raw) ||
+      typeof raw.source !== "string" ||
+      typeof raw.target !== "string"
+    ) {
+      errors.push([entryLabel(raw, index, "edge"), new Error("Invalid edge")]);
+      return;
+    }
+    viewEdges.push({ source: raw.source, target: raw.target });
+  });
+
+  parsed = {
+    nodes: entityIds,
+    edges: viewEdges,
   };
-
-  if (!checkViewValidity(parsed)) throw new Error("Invalid view data");
 
   const errorNodes: [string, Error][] = [];
   const newNodes: GraphNode[] = [];
@@ -575,6 +676,6 @@ export const importView = async (
       nodes: newNodes,
       edges: newEdges,
     },
-    errors: errorNodes,
+    errors: [...errors, ...errorNodes],
   };
 };
