@@ -143,7 +143,7 @@
   "copy_payload": "Copy payload",
   "main_navigation": "Main navigation",
   "others_ellipsis": "others ...",
-  "add_all_in_page": "Add all these {count} in page",
+  "add_all_in_page": "Add these {count}",
   "remove": "Remove",
   "remove_all": "Remove all",
   "add_all_filtered": "Add all filtered",

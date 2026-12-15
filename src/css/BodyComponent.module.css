@@ -69,7 +69,7 @@
   z-index: 9;
   position: absolute;
   top: 15px;
-  left: calc(15px + var(--controls-shift, 0px));
+  right: 15px;
   padding: 1px;
   color: #fff;
 }

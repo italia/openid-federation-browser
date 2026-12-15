@@ -1,4 +1,5 @@
 import React from "react";
+import { createPortal } from "react-dom";
 import { FormattedMessage } from "react-intl";
 import style from "../css/ContextMenu.module.css";
 
@@ -25,7 +26,7 @@ export const WarningModalAtom = ({
   onAccept,
   onDismiss,
 }: WarningModalProps) => {
-  return (
+  return createPortal(
     <div
       className="modal"
       tabIndex={-1}
@@ -99,6 +100,7 @@ export const WarningModalAtom = ({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };
