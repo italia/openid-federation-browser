@@ -4,6 +4,7 @@ import { jsonToPublicKey } from "./utils";
 import {
   validateSubordinateStatement,
   validateEntityConfiguration,
+  verifyTrustMark,
 } from "./validation";
 import {
   EntityConfiguration,
@@ -13,7 +14,9 @@ import {
   SubordianteStatement,
   EntityType,
   SubordinateStatementPayload,
+  TrustMark,
 } from "./types";
+import { cleanEntityID, sameEntity } from "../utils";
 import { Graph, GraphEdge, GraphNode } from "../graph-data/types";
 import { genEdge, updateGraph } from "../graph-data/utils";
 import { setEntityType } from "./utils";
@@ -47,7 +50,7 @@ const getSubordinateStatement = async (
     payload,
     valid: false,
   };
-  await validateSubordinateStatement(subordinate, ec);
+  await validateSubordinateStatement(subordinate, ec, sub);
 
   return subordinate;
 };
@@ -106,16 +109,9 @@ export const discoverNode = async (
   }
 
   if (currentNodeEC.payload.trust_marks) {
-    currentNode.trustMarks = currentNodeEC.payload.trust_marks.map(
-      (tm: Record<string, string>) => ({
-        id: tm.id,
-        header: jose.decodeProtectedHeader(tm.trust_mark) as Record<
-          string,
-          string
-        >,
-        payload: jose.decodeJwt(tm.trust_mark),
-        jwt: tm.trust_mark,
-      }),
+    currentNode.trustMarks = await verifyDiscoveredTrustMarks(
+      currentNodeEC,
+      graph,
     );
   }
 
@@ -125,7 +121,7 @@ export const discoverNode = async (
 
   if (authority_hints) {
     const existentParents = graph.nodes.filter((node) =>
-      authority_hints.some((ah) => ah.startsWith(node.id)),
+      authority_hints.some((ah) => sameEntity(ah, node.id)),
     );
 
     await Promise.all(
@@ -154,7 +150,7 @@ export const discoverNode = async (
 
   if (currentNode.immDependants.length > 0) {
     const existentChildren = graph.nodes.filter((node) =>
-      currentNode.immDependants.includes(node.id),
+      currentNode.immDependants.some((dep) => sameEntity(dep, node.id)),
     );
 
     const federationFetchEndpoint =
@@ -209,7 +205,9 @@ export const traverseUp = async (
   graph: Graph = { nodes: [], edges: [] },
 ): Promise<Graph> => {
   const newGraph = await discoverNode(currenECUrl, graph);
-  const discoveredNode = newGraph.nodes.find((node) => node.id === currenECUrl);
+  const discoveredNode = newGraph.nodes.find((node) =>
+    sameEntity(node.id, currenECUrl),
+  );
 
   if (!discoveredNode) return newGraph;
 
@@ -223,103 +221,165 @@ export const traverseUp = async (
   return newGraph;
 };
 
+const decodeTrustMark = (tm: Record<string, string>): TrustMark => ({
+  id: tm.id,
+  header: jose.decodeProtectedHeader(tm.trust_mark) as JWTHeader,
+  payload: jose.decodeJwt(tm.trust_mark),
+  jwt: tm.trust_mark,
+  valid: false,
+});
+
+const issuerKeysFromGraph = (iss: string, graph: Graph) => {
+  const issuer = graph.nodes.find(
+    (node) =>
+      node.info.ec.valid &&
+      (sameEntity(node.id, iss) ||
+        sameEntity(node.info.ec.entity, iss) ||
+        sameEntity(node.info.ec.payload?.iss || "", iss)),
+  );
+  return issuer?.info.ec.payload.jwks?.keys ?? [];
+};
+
+const verifyDiscoveredTrustMarks = async (
+  ec: EntityConfiguration,
+  graph: Graph,
+): Promise<TrustMark[]> => {
+  const marks = ec.payload.trust_marks || [];
+  const verified: TrustMark[] = [];
+
+  for (const raw of marks) {
+    const tm = decodeTrustMark(raw);
+    const iss = String(tm.payload.iss || "");
+    let keys = issuerKeysFromGraph(iss, graph);
+
+    if (keys.length === 0 && sameEntity(iss, ec.entity) && ec.valid) {
+      keys = ec.payload.jwks?.keys ?? [];
+    }
+
+    if (keys.length === 0 && iss) {
+      try {
+        const issuer = await getEntityConfigurations(iss);
+        if (issuer.valid) keys = issuer.payload.jwks?.keys ?? [];
+      } catch (error) {
+        console.error(error);
+      }
+    }
+
+    await verifyTrustMark(tm, keys, ec.entity);
+    verified.push(tm);
+  }
+
+  return verified;
+};
+
+const reverifyStaticGraph = async (graph: Graph): Promise<Graph> => {
+  for (const node of graph.nodes) {
+    node.info.ec.valid = false;
+    node.info.ec.invalidReason = undefined;
+    await validateEntityConfiguration(node.info.ec);
+  }
+
+  for (const node of graph.nodes) {
+    for (const tm of node.info.trustMarks || []) {
+      tm.valid = false;
+      tm.invalidReason = undefined;
+      await verifyTrustMark(
+        tm,
+        issuerKeysFromGraph(String(tm.payload?.iss || ""), graph),
+        node.info.ec.entity,
+      );
+    }
+
+    for (const statement of Object.values(node.info.ec.subordinates || {})) {
+      const superior = graph.nodes.find(
+        (candidate) =>
+          candidate.info.ec.valid &&
+          sameEntity(
+            candidate.info.ec.payload?.iss || candidate.id,
+            statement.payload?.iss || "",
+          ),
+      );
+      if (!superior) {
+        statement.valid = false;
+        statement.invalidReason = "No key found";
+        continue;
+      }
+      await validateSubordinateStatement(
+        statement,
+        superior.info.ec,
+        statement.payload?.sub,
+      );
+    }
+  }
+
+  for (const edge of graph.edges) {
+    if (!edge.subStatement) continue;
+    const superior = graph.nodes.find(
+      (node) => node.info.ec.valid && sameEntity(node.id, edge.source),
+    );
+    if (!superior) {
+      edge.subStatement.valid = false;
+      edge.subStatement.invalidReason = "No key found";
+      continue;
+    }
+    await validateSubordinateStatement(
+      edge.subStatement,
+      superior.info.ec,
+      edge.target,
+    );
+  }
+
+  return graph;
+};
+
 export const evaluateTrustChain = (
   { nodes, edges }: Graph,
   selected: string[],
 ): string | undefined => {
-  const selectedNodes = nodes.filter((node) => selected.includes(node.id));
-  const leafNodesNumber = selectedNodes.filter(
-    (node) => node.info.type === "Leaf",
-  ).length;
-  const anchorNodesNumber = selectedNodes.filter(
+  const selectedNodes = nodes.filter((node) =>
+    selected.some((id) => sameEntity(id, node.id)),
+  );
+  const leafNodes = selectedNodes.filter((node) => node.info.type === "Leaf");
+  const anchorNodes = selectedNodes.filter(
     (node) => node.info.type === "Trust Anchor",
-  ).length;
+  );
 
-  if (leafNodesNumber !== 1 || anchorNodesNumber !== 1) {
-    return undefined;
-  }
+  if (leafNodes.length !== 1 || anchorNodes.length !== 1) return undefined;
 
-  const affectedEdges = edges.filter(
+  const leaf = leafNodes[0];
+  const anchor = anchorNodes[0];
+  const selectedEdges = edges.filter(
     (edge) =>
-      selected.find(
-        (node) => node === edge.source && selected.includes(edge.target),
-      ) ||
-      selected.find(
-        (node) => node === edge.target && selected.includes(edge.source),
-      ),
+      selectedNodes.some((node) => sameEntity(node.id, edge.source)) &&
+      selectedNodes.some((node) => sameEntity(node.id, edge.target)),
   );
 
-  if (affectedEdges.length === 0) {
-    return undefined;
-  } else if (affectedEdges.length !== selectedNodes.length - 1) {
-    return undefined;
+  if (selectedEdges.length !== selectedNodes.length - 1) return undefined;
+
+  const subordinateJwts: string[] = [];
+  const visited = new Set<string>([cleanEntityID(leaf.id)]);
+  let current = leaf.id;
+
+  while (!sameEntity(current, anchor.id)) {
+    const edge = selectedEdges.find((candidate) =>
+      sameEntity(candidate.target, current),
+    );
+    const jwt = edge?.subStatement?.jwt;
+    if (!edge || !jwt) return undefined;
+    if (visited.has(cleanEntityID(edge.source))) return undefined;
+    subordinateJwts.push(jwt);
+    visited.add(cleanEntityID(edge.source));
+    current = edge.source;
   }
 
-  const orderedEdges = affectedEdges.sort((a, b) => {
-    const aSource = selectedNodes.find((node) => node.id === a.source);
-    const aTarget = selectedNodes.find((node) => node.id === a.target);
-    const bSource = selectedNodes.find((node) => node.id === b.source);
-    const bTarget = selectedNodes.find((node) => node.id === b.target);
+  if (visited.size !== selectedNodes.length) return undefined;
+  if (!leaf.info.ec.jwt || !anchor.info.ec.jwt) return undefined;
 
-    if (aSource && aTarget && bSource && bTarget) {
-      if (
-        aSource.info.type === "Trust Anchor" &&
-        aTarget.info.type === "Intermediate"
-      ) {
-        return -1;
-      } else if (
-        bSource.info.type === "Trust Anchor" &&
-        bTarget.info.type === "Intermediate"
-      ) {
-        return 1;
-      } else if (
-        aSource.info.type === "Intermediate" &&
-        aTarget.info.type === "Leaf"
-      ) {
-        return -1;
-      } else if (
-        bSource.info.type === "Intermediate" &&
-        bTarget.info.type === "Leaf"
-      ) {
-        return 1;
-      } else {
-        return 0;
-      }
-    } else {
-      return 0;
-    }
-  });
-
-  if (orderedEdges.length === 0) {
-    let currentEdge = orderedEdges[0];
-
-    for (let i = 1; i < orderedEdges.length; i++) {
-      // eslint-disable-next-line
-      if (currentEdge.target === orderedEdges[i].source) {
-        // eslint-disable-next-line
-        currentEdge = orderedEdges[i];
-      } else {
-        return undefined;
-      }
-    }
-  }
-
-  const reversedOrderedEdges = orderedEdges.reverse();
-
-  const trustChain = reversedOrderedEdges.map((edge) => edge.subStatement?.jwt);
-  trustChain.unshift(
-    selectedNodes.find((node) => node.id === reversedOrderedEdges[0].target)
-      ?.info.ec.jwt as string,
-  );
-  trustChain.push(
-    selectedNodes.find(
-      (node) =>
-        node.id ===
-        reversedOrderedEdges[reversedOrderedEdges.length - 1].source,
-    )?.info.ec.jwt as string,
-  );
-
-  return JSON.stringify(trustChain);
+  return JSON.stringify([
+    leaf.info.ec.jwt,
+    ...subordinateJwts,
+    anchor.info.ec.jwt,
+  ]);
 };
 
 export const exportView = (
@@ -341,7 +401,9 @@ export const exportView = (
   );
 };
 
-export const importView = async (view: string): Promise<{graph: Graph, errors: [string, Error][]}> => {
+export const importView = async (
+  view: string,
+): Promise<{ graph: Graph; errors: [string, Error][] }> => {
   let parsed;
 
   try {
@@ -357,7 +419,7 @@ export const importView = async (view: string): Promise<{graph: Graph, errors: [
     if (!staticSchemaCheck) {
       throw new Error("Invalid view data");
     }
-    return {graph: parsed, errors: []};
+    return { graph: await reverifyStaticGraph(parsed as Graph), errors: [] };
   }
 
   parsed = parsed as {
@@ -371,61 +433,63 @@ export const importView = async (view: string): Promise<{graph: Graph, errors: [
   const newNodes: GraphNode[] = [];
 
   await Promise.all(
-    parsed.nodes.map(
-      async (entity) => {
-        try{
-          newNodes.push((await discoverNode(entity)).nodes[0]);
-        } catch(e) {
-          errorNodes.push([entity, e as Error]);
-        }
+    parsed.nodes.map(async (entity) => {
+      try {
+        newNodes.push((await discoverNode(entity)).nodes[0]);
+      } catch (e) {
+        errorNodes.push([entity, e as Error]);
       }
-    ),
+    }),
   );
 
-  const newEdges: GraphEdge[] = (await Promise.all(
-    parsed.edges.map(async (edge) => {
-      const parent = newNodes.find((node) => node.id === edge.source);
-      const currentNode = newNodes.find((node) => node.id === edge.target);
+  const newEdges: GraphEdge[] = (
+    await Promise.all(
+      parsed.edges.map(async (edge) => {
+        const parent = newNodes.find((node) =>
+          sameEntity(node.id, edge.source),
+        );
+        const currentNode = newNodes.find((node) =>
+          sameEntity(node.id, edge.target),
+        );
 
-      if (!parent || !currentNode) return undefined;
+        if (!parent || !currentNode) return undefined;
 
-      const label = `${edge.source}-${edge.target}`;
-      const federationFetchEndpoint =
-        parent.info.ec.payload?.metadata?.federation_entity
-          ?.federation_fetch_endpoint;
+        const label = `${edge.source}-${edge.target}`;
+        const federationFetchEndpoint =
+          parent.info.ec.payload?.metadata?.federation_entity
+            ?.federation_fetch_endpoint;
 
-      if (federationFetchEndpoint) {
-        try {
-          const subordinateStatements = await getSubordinateStatement(
-            federationFetchEndpoint,
-            edge.target,
-            parent.info.ec,
-          );
+        if (federationFetchEndpoint) {
+          try {
+            const subordinateStatements = await getSubordinateStatement(
+              federationFetchEndpoint,
+              edge.target,
+              parent.info.ec,
+            );
 
-          currentNode.info.ec.subordinates[parent.info.ec.entity] =
-            subordinateStatements;
-        } catch (e) {
-          console.error(e);
+            currentNode.info.ec.subordinates[parent.info.ec.entity] =
+              subordinateStatements;
+          } catch (e) {
+            console.error(e);
+          }
         }
-      }
 
-      return {
-        id: label,
-        label,
-        subStatement: currentNode.info.ec.subordinates[parent.info.ec.entity],
-        source: edge.source,
-        target: edge.target,
-      };
-    }),
-  )).filter(
-    (edge) => edge !== undefined,
-  ) as GraphEdge[];
+        return {
+          id: label,
+          label,
+          subStatement: currentNode.info.ec.subordinates[parent.info.ec.entity],
+          source: edge.source,
+          target: edge.target,
+        };
+      }),
+    )
+  ).filter((edge) => edge !== undefined) as GraphEdge[];
 
   return {
     graph: {
       nodes: newNodes,
       edges: newEdges,
-    }, 
-    errors: errorNodes
+    },
+    errors: errorNodes,
   };
 };

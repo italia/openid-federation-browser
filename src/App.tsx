@@ -18,23 +18,28 @@ const App = () => {
   const [corsEnabled, setCorsEnabled] = useState(false);
 
   useEffect(() => {
+    const controller = new AbortController();
+
     if (trustChainList.length) {
       const testUrl =
         (import.meta.env.VITE_CORS_PROXY || "") +
         trustChainList[0].url +
         "/.well-known/openid-federation";
 
-      axios.get(testUrl).catch((e) => {
-        if (e.request.status === 0) setCorsEnabled(true);
+      axios.get(testUrl, { signal: controller.signal }).catch((e) => {
+        if (axios.isCancel(e) || e.code === "ERR_CANCELED") return;
+        if (e.request?.status === 0) setCorsEnabled(true);
       });
     }
-  });
+
+    return () => controller.abort();
+  }, []);
 
   return (
     <div className="App">
       <IntlProvider
         locale={navigator.language.split(",")[0]}
-        defaultLocale="en-EN"
+        defaultLocale="en"
         messages={getTranslations(navigator.language)}
       >
         <BrowserRouter basename={import.meta.env.VITE_BASE_PATH}>

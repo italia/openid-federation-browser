@@ -21,6 +21,15 @@ export const jsonToPublicKey = (jwk: { [key: string]: string | string[] }) => {
       crv: jwk.crv,
       alg: jwk.alg,
     } as jose.JWK;
+  } else if (jwk.kty === "OKP") {
+    return {
+      kid: jwk.kid,
+      kty: jwk.kty,
+      key_ops: jwk.key_ops,
+      crv: jwk.crv,
+      x: jwk.x,
+      alg: jwk.alg,
+    } as jose.JWK;
   }
 
   throw new Error(`Unsupported key type ${jwk.kty}`);

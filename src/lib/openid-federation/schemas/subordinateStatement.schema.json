@@ -89,5 +89,6 @@
       "type": "string"
     }
   },
+  "required": ["iss", "sub", "iat", "exp", "jwks"],
   "type": "object"
 }

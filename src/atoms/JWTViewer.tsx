@@ -12,7 +12,9 @@ export interface ECViewerProps {
   decodedPayload: object;
   decodedHeader: object;
   validationFn?: (payload: object) => Promise<[boolean, string | undefined]>;
-  headerValidationFn?: (header: object) => Promise<[boolean, string | undefined]>;
+  headerValidationFn?: (
+    header: object,
+  ) => Promise<[boolean, string | undefined]>;
   schemaUrl?: string;
   headerSchemaUrl?: string;
 }
@@ -34,43 +36,23 @@ export const JWTViewer = ({
   );
   const [headerSchemaValidity, setHeaderSchemaValidity] =
     useState<SchemaValidity>("UNKNOWN");
-  const [headerValidationError, setHeaderValidationError] = useState<string | undefined>(
-    undefined,
-  );
+  const [headerValidationError, setHeaderValidationError] = useState<
+    string | undefined
+  >(undefined);
 
   const decodedPayloadStr = JSON.stringify(decodedPayload, null, 4);
   const decodedHeaderStr = JSON.stringify(decodedHeader, null, 4);
+  const [activeTab, setActiveTab] = useState<"header" | "payload">("header");
 
-  const toggleTab = (tab: string) => {
-    const show = tab === "header" ? "header" : "payload";
-    const hide = tab === "header" ? "payload" : "header";
-
-    const showElement = document.getElementById(`${id}-nav-${show}`);
-    if (showElement) {
-      showElement.classList.add("active");
-      showElement.classList.add("show");
-    }
-
-    const showElementTab = document.getElementById(`${id}-nav-${show}-tab`);
-    if (showElementTab) {
-      showElementTab.classList.add("active");
-    }
-
-    const hideElement = document.getElementById(`${id}-nav-${hide}`);
-    if (hideElement) {
-      hideElement.classList.remove("active");
-      hideElement.classList.remove("show");
-    }
-
-    const hideElementTab = document.getElementById(`${id}-nav-${hide}-tab`);
-    if (hideElementTab) {
-      hideElementTab.classList.remove("active");
-    }
+  const onTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+    event.preventDefault();
+    setActiveTab((current) => (current === "header" ? "payload" : "header"));
   };
 
   useEffect(() => {
     const validateSchema = async () => {
-      if ((!validationFn) && (!headerValidationFn)) return;
+      if (!validationFn && !headerValidationFn) return;
 
       if (validationFn) {
         const [valid, errors] = await validationFn(decodedPayload);
@@ -143,7 +125,11 @@ export const JWTViewer = ({
                 </span>
               </div>
             )}
-            <table className="mt-3" style={{ width: "100%", tableLayout: "fixed" }} data-testid={`${id}-schema-validation-table-header`}>
+            <table
+              className="mt-3"
+              style={{ width: "100%", tableLayout: "fixed" }}
+              data-testid={`${id}-schema-validation-table-header`}
+            >
               <tbody>
                 <tr>
                   <td>
@@ -164,7 +150,10 @@ export const JWTViewer = ({
                   </td>
                   {headerSchemaUrl && (
                     <td>
-                      <a href={headerSchemaUrl} className={style.contextAccordinText}>
+                      <a
+                        href={headerSchemaUrl}
+                        className={style.contextAccordinText}
+                      >
                         <FormattedMessage id="schema_validation_url" />
                       </a>
                     </td>
@@ -196,56 +185,74 @@ export const JWTViewer = ({
               className="icon-xs icon-white"
               isRounded={false}
             />
-            <span className={style.contextAccordinButton}>Copy raw JWT</span>
+            <span className={style.contextAccordinButton}>
+              <FormattedMessage id="copy_raw_jwt" />
+            </span>
           </button>
         </div>
       </div>
       <div className="row" style={{ padding: "8px" }}>
         <div className="col">
-          <ul className="nav nav-tabs auto" data-testid="jwt-tabs">
+          <ul
+            className="nav nav-tabs auto"
+            data-testid="jwt-tabs"
+            role="tablist"
+          >
             <li className="nav-item">
-              <span
+              <button
+                type="button"
                 data-testid="jwt-header-tab"
-                className="nav-link active"
+                className={`nav-link ${activeTab === "header" ? "active" : ""}`}
                 id={`${id}-nav-header-tab`}
                 role="tab"
-                onClick={() => toggleTab("header")}
+                aria-selected={activeTab === "header"}
+                aria-controls={`${id}-nav-header`}
+                tabIndex={activeTab === "header" ? 0 : -1}
+                onClick={() => setActiveTab("header")}
+                onKeyDown={onTabKeyDown}
               >
                 <span className={style.contextAccordinText}>
                   <FormattedMessage id="header" />
                 </span>
-              </span>
+              </button>
             </li>
             <li className="nav-item" data-testid="jwt-payload-li">
-              <span
+              <button
+                type="button"
                 data-testid="jwt-payload-tab"
-                className="nav-link"
+                className={`nav-link ${activeTab === "payload" ? "active" : ""}`}
                 id={`${id}-nav-payload-tab`}
                 role="tab"
-                onClick={() => toggleTab("payload")}
+                aria-selected={activeTab === "payload"}
+                aria-controls={`${id}-nav-payload`}
+                tabIndex={activeTab === "payload" ? 0 : -1}
+                onClick={() => setActiveTab("payload")}
+                onKeyDown={onTabKeyDown}
               >
                 <span className={style.contextAccordinText}>
                   <FormattedMessage id="payload" />
                 </span>
-              </span>
+              </button>
             </li>
           </ul>
           <div className="tab-content" id="nav-tabContent">
             <div
-              className="tab-pane fade show active"
+              className={`tab-pane fade ${activeTab === "header" ? "show active" : ""}`}
               id={`${id}-nav-header`}
               role="tabpanel"
-              aria-labelledby="nav-header-tab"
+              aria-labelledby={`${id}-nav-header-tab`}
               data-testid="jwt-header-tab-content"
+              hidden={activeTab !== "header"}
             >
               <CodeViewer language="json" code={decodedHeaderStr} />
             </div>
             <div
-              className="tab-pane fade"
+              className={`tab-pane fade ${activeTab === "payload" ? "show active" : ""}`}
               id={`${id}-nav-payload`}
               role="tabpanel"
-              aria-labelledby="nav-payload-tab"
+              aria-labelledby={`${id}-nav-payload-tab`}
               data-testid="jwt-payload-tab-content"
+              hidden={activeTab !== "payload"}
             >
               <CodeViewer language="json" code={decodedPayloadStr} />
             </div>

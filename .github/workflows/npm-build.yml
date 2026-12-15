@@ -53,6 +53,18 @@ jobs:
       - name: npm install
         run: npm install
 
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Check formatting
+        run: npm run format:check
+
+      - name: Unit tests
+        run: npm test
+
       - name: configure env build
         run: |
           cat <<EOF > .env
@@ -84,7 +96,7 @@ jobs:
         run: ls -al
 
       - name: Deploy to GitHub Pages
-        if: success()
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: crazy-max/ghaction-github-pages@v2
         with:
           target_branch: gh-pages

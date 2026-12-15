@@ -48,7 +48,13 @@ export const InputModalAtom = ({
   };
 
   return (
-    <div className="modal" tabIndex={-1} role="dialog" id={modalID} ref={inputRef}>
+    <div
+      className="modal"
+      tabIndex={-1}
+      role="dialog"
+      id={modalID}
+      ref={inputRef}
+    >
       <div className="modal-dialog" role="document">
         <div className="modal-content">
           <div className="modal-header">
@@ -86,7 +92,9 @@ export const InputModalAtom = ({
                 role="alert"
                 style={{ fontSize: "14px" }}
               >
-                <FormattedMessage id={invalidInputMessageID || "invalid_input_value"} />
+                <FormattedMessage
+                  id={invalidInputMessageID || "invalid_input_value"}
+                />
               </div>
             </div>
           </div>

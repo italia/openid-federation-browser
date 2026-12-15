@@ -97,5 +97,12 @@
   "loaded_file": "File caricato:",
   "upload_file": "Carica File",
   "entity_instanciated_from_authority_hint": "Entità instanziata da un Authority Hint non elencato",
-  "invalid_input_value": "Valore di input non valido"
+  "invalid_input_value": "Valore di input non valido",
+  "inspection_window": "Finestra di ispezione",
+  "no_data_selected": "Nessun dato selezionato",
+  "delete_element": "Elimina elemento dal grafo",
+  "select_linked_entity": "Seleziona l'entità collegata sulla mappa",
+  "copy_raw_jwt": "Copia JWT grezzo",
+  "main_navigation": "Navigazione principale",
+  "others_ellipsis": "altri ..."
 }

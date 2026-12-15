@@ -15,7 +15,9 @@ const avj = new Ajv({
 
 addFormats(avj);
 
-const headerEntityConfigurationValidator = avj.compile(headerEntityConfiguration);
+const headerEntityConfigurationValidator = avj.compile(
+  headerEntityConfiguration,
+);
 const entityConfigurationValidator = avj.compile(entityConfiguration);
 const leafEntityConfigurationValidator = avj.compile(leafEntityConfiguration);
 const subordinateStatementValidator = avj.compile(subordinateStatement);
@@ -23,7 +25,7 @@ const headerTrustMarkValidator = avj.compile(headerTrustMark);
 const trustMarkValidator = avj.compile(trustMark);
 
 export const validateHeaderEntityConfiguration = async (
-  header: object
+  header: object,
 ): Promise<[boolean, string | undefined]> => {
   const valid = await headerEntityConfigurationValidator(header);
 
@@ -34,7 +36,7 @@ export const validateHeaderEntityConfiguration = async (
   return [false, avj.errorsText(headerEntityConfigurationValidator.errors)];
 };
 
-export const validateEntityConfiguration = async (
+export const validateEntityConfigurationSchema = async (
   ec: object,
 ): Promise<[boolean, string | undefined]> => {
   const valid = await entityConfigurationValidator(ec);
@@ -47,7 +49,7 @@ export const validateEntityConfiguration = async (
 };
 
 export const validateLeafEntityConfiguration = async (
-  payload: object
+  payload: object,
 ): Promise<[boolean, string | undefined]> => {
   const valid = await leafEntityConfigurationValidator(payload);
 
@@ -82,8 +84,7 @@ export const validateTrustMark = async (
   return [false, avj.errorsText(trustMarkValidator.errors)];
 };
 
-
-export const validateSubordinateStatement = async (
+export const validateSubordinateStatementSchema = async (
   sub: object,
 ): Promise<[boolean, string | undefined]> => {
   const valid = await subordinateStatementValidator(sub);

@@ -41,16 +41,11 @@
                 "type": "string"
               }
             },
-            "required": [
-              "kty",
-              "kid"
-            ]
+            "required": ["kty", "kid"]
           }
         }
       },
-      "required": [
-        "keys"
-      ],
+      "required": ["keys"],
       "additionalProperties": false
     },
     "metadata": {
@@ -70,10 +65,7 @@
               "type": "array",
               "items": {
                 "type": "string",
-                "enum": [
-                  "refresh_token",
-                  "authorization_code"
-                ]
+                "enum": ["refresh_token", "authorization_code"]
               },
               "minItems": 1,
               "maxItems": 2,
@@ -106,34 +98,22 @@
                         "type": "string"
                       }
                     },
-                    "required": [
-                      "kty",
-                      "kid"
-                    ]
+                    "required": ["kty", "kid"]
                   }
                 }
               },
-              "required": [
-                "keys"
-              ]
+              "required": ["keys"]
             },
             "id_token_signed_response_alg": {
               "type": "string",
               "not": {
-                "enum": [
-                  "none",
-                  "HS512",
-                  "HS256",
-                  "HS384"
-                ]
+                "enum": ["none", "HS512", "HS256", "HS384"]
               }
             },
             "id_token_encrypted_response_alg": {
               "type": "string",
               "not": {
-                "enum": [
-                  "RS_1_5"
-                ]
+                "enum": ["RS_1_5"]
               }
             },
             "id_token_encrypted_response_enc": {
@@ -142,20 +122,13 @@
             "userinfo_signed_response_alg": {
               "type": "string",
               "not": {
-                "enum": [
-                  "none",
-                  "HS512",
-                  "HS256",
-                  "HS384"
-                ]
+                "enum": ["none", "HS512", "HS256", "HS384"]
               }
             },
             "userinfo_encrypted_response_alg": {
               "type": "string",
               "not": {
-                "enum": [
-                  "RS_1_5"
-                ]
+                "enum": ["RS_1_5"]
               }
             },
             "userinfo_encrypted_response_enc": {
@@ -256,10 +229,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "openid_relying_party",
-        "federation_entity"
-      ]
+      "required": ["openid_relying_party", "federation_entity"]
     },
     "authority_hints": {
       "type": "array",
@@ -284,10 +254,7 @@
             "pattern": "^[A-Za-z0-9-_]+\\.[A-Za-z0-9-_]+\\.[A-Za-z0-9-_]+$"
           }
         },
-        "required": [
-          "id",
-          "trust_mark"
-        ]
+        "required": ["id", "trust_mark"]
       }
     }
   },

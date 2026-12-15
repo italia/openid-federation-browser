@@ -1,6 +1,6 @@
 import { NodeInfo } from "../openid-federation/types";
 import { Graph, GraphNode, GraphEdge, EntityColor } from "./types";
-import { cleanEntityID } from "../utils";
+import { cleanEntityID, sameEntity } from "../utils";
 
 export const genNode = (node: NodeInfo): GraphNode => {
   return {
@@ -61,15 +61,13 @@ export const removeSubGraph = (
   id: string,
   subordinate: boolean = true,
 ): Graph => {
-  const nodes = graph.nodes.filter(
-    (node) => !node.id.startsWith(id) && !id.startsWith(node.id),
-  );
+  const nodes = graph.nodes.filter((node) => !sameEntity(node.id, id));
   const edges = graph.edges.filter(
-    (edge) => edge.source !== id && edge.target !== id,
+    (edge) => !sameEntity(edge.source, id) && !sameEntity(edge.target, id),
   );
 
   const filteredGraph = graph.edges
-    .filter((edge) => (subordinate ? edge.source : edge.target) === id)
+    .filter((edge) => sameEntity(subordinate ? edge.source : edge.target, id))
     .map((edge) => edge.target)
     .reduce((acc, target) => removeSubGraph(acc, target, subordinate), {
       nodes,

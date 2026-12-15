@@ -12,11 +12,11 @@ jobs:
   Run:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
       - name: Setup Node.js environment
-        uses: actions/setup-node@v4.1.0
+        uses: actions/setup-node@v4
         with:
-          node-version: 20.12.x
+          node-version: 22
       - name: Run audit
         run: >-
           npm audit --audit-level=moderate

@@ -1,16 +1,16 @@
 import React from "react";
 import { useEffect, useState } from "react";
-import { FormattedMessage } from "react-intl";
+import { FormattedMessage, useIntl } from "react-intl";
 import { handleCollapseVisibility, cleanInput } from "../lib/utils";
-import { getTranslations } from "../lib/translations";
 import { handleKeyDownEvent } from "../lib/utils";
 import { isValidUrl } from "../lib/utils";
 import style from "../css/ContextMenu.module.css";
 import bodyStyle from "../css/BodyComponent.module.css";
 import { useNavigate } from "react-router-dom";
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams } from "react-router-dom";
 
 export const UrlInput = () => {
+  const intl = useIntl();
   const [inputValue, setInputValue] = useState("");
   const [doCheck, setDoCheck] = useState(false);
   const navigate = useNavigate();
@@ -50,8 +50,8 @@ export const UrlInput = () => {
   useEffect(() => handleKeyDownEvent("Enter", () => setDoCheck(true)), []);
 
   useEffect(() => {
-    const urlParam = searchParams.get('node');
-    setInputValue(urlParam ? urlParam : '');
+    const urlParam = searchParams.get("node");
+    setInputValue(urlParam ? urlParam : "");
     if (urlParam) setDoCheck(true);
   }, [searchParams]);
 
@@ -66,13 +66,12 @@ export const UrlInput = () => {
               id="input-value"
               data-testid="input-value"
               onChange={changeValue}
-              placeholder={
-                getTranslations(navigator.language)[
+              placeholder={intl.formatMessage({
+                id:
                   searchType === "entity"
                     ? "insert_entity_url_label"
-                    : "insert_anchor_url_label"
-                ]
-              }
+                    : "insert_anchor_url_label",
+              })}
             />
           </div>
           <div className="col-2">

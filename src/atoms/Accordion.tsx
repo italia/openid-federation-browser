@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Button } from "./Button";
 import { FormattedMessage } from "react-intl";
 import style from "../css/ContextMenu.module.css";
@@ -20,43 +20,31 @@ export const AccordionAtom = ({
   titleClassName,
   show = false,
 }: AccordinAtomProps) => {
-  const toggleCollapse = () => {
-    const collapseButton = document.getElementById(
-      `${accordinId}-button`,
-    ) as HTMLElement;
-    const collapseElement = document.getElementById(
-      `${accordinId}-collapse`,
-    ) as HTMLElement;
-    if (collapseElement) {
-      if (collapseElement.classList.contains("collapse")) {
-        collapseElement.classList.remove("collapse");
-        collapseElement.classList.add("show");
-        collapseButton.classList.remove("collapsed");
-      } else {
-        collapseElement.classList.remove("show");
-        collapseElement.classList.add("collapse");
-        collapseButton.classList.add("collapsed");
-      }
-    }
-  };
+  const [open, setOpen] = useState(show);
+  const collapseId = `${accordinId}-collapse`;
+
+  useEffect(() => {
+    setOpen(show);
+  }, [show]);
 
   return (
     <div className="accordion-item">
       <div className="accordion-header" id={accordinId}>
         <Button
-          action={toggleCollapse}
+          action={() => setOpen((current) => !current)}
           text={labelId ? <FormattedMessage id={labelId} /> : <>{label}</>}
-          btnClassName={`accordion-button ${show ? "show" : "collapsed"}`}
+          btnClassName={`accordion-button ${open ? "show" : "collapsed"}`}
           textClassName={titleClassName || style.contextAccordinTitle}
           id={`${accordinId}-button`}
-          ariaLabel="Toggle Accordin"
+          ariaExpanded={open}
+          ariaControls={collapseId}
         />
       </div>
       <div
-        id={`${accordinId}-collapse`}
-        className={`accordion-collapse ${show ? "show" : "collapse"}`}
+        id={collapseId}
+        className={`accordion-collapse ${open ? "show" : "collapse"}`}
         role="region"
-        aria-labelledby={accordinId}
+        aria-labelledby={`${accordinId}-button`}
       >
         {hiddenElement}
       </div>

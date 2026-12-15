@@ -49,7 +49,9 @@ export const PaginatedListAtom = ({
 
       setCurrentItems(currentItems);
       setPageCount(pageCount);
-      setCurrentPage(pageCount === 0 ? 0 : Math.min(currentPage, pageCount - 1));
+      setCurrentPage(
+        pageCount === 0 ? 0 : Math.min(currentPage, pageCount - 1),
+      );
       setItemOffset(
         pageCount === 0
           ? 0

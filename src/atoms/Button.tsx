@@ -14,6 +14,8 @@ export interface ButtonProps {
   disabled?: boolean;
   style?: React.CSSProperties;
   test_id?: string;
+  ariaExpanded?: boolean;
+  ariaControls?: string;
 }
 
 export const Button = ({
@@ -29,13 +31,18 @@ export const Button = ({
   disabled,
   style,
   test_id,
+  ariaExpanded,
+  ariaControls,
 }: ButtonProps) => {
   return (
     <button
+      type="button"
       id={id}
       className={`btn ${btnClassName || "btn-icon btn-xs py-1 px-1"}`}
       title={title}
       aria-label={ariaLabel}
+      aria-expanded={ariaExpanded}
+      aria-controls={ariaControls}
       onClick={action}
       style={style}
       disabled={disabled || false}
