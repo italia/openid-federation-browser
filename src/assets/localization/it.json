@@ -127,7 +127,7 @@
   "restore": "Ripristina",
   "delete": "Elimina",
   "drag_info": "Tieni premuto Shift e trascina per selezionare più nodi",
-  "cluster_info": "Doppio clic su un gruppo per esploderlo o imploderlo",
+  "cluster_info": "Doppio clic sul numero tra parentesi per esplodere o implodere il gruppo",
   "render_budget": "Alcune entità restano nascoste ({omitted}) per non esaurire la memoria del browser.",
   "memory_pressure_title": "L'uso della memoria è troppo alto",
   "memory_pressure_message": "La memoria primaria continua a crescere. Blocca la discovery e liberala per non far chiudere il browser.",

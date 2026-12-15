@@ -10,8 +10,9 @@
         var key = "gh-pages-spa-path";
         try {
           var saved = sessionStorage.getItem(key);
-          if (!saved || saved.indexOf(prefix) !== 0) return;
+          if (!saved) return;
           sessionStorage.removeItem(key);
+          if (saved.indexOf(prefix) !== 0) return;
           var current =
             window.location.pathname +
             window.location.search +

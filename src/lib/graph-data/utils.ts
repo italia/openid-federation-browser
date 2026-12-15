@@ -30,8 +30,81 @@ export const genEdge = (parent: NodeInfo, child: NodeInfo): GraphEdge => {
   return edge as GraphEdge;
 };
 
+/** The node that was open when a discovery was queued. */
+export type DiscoveryOrigin = {
+  originId: string;
+  /** The open node is the parent. Authority-hint loads set this false. */
+  originIsParent: boolean;
+};
+
+/** An edge whose ends are the node ids already in the graph. */
+export const edgeBetween = (parent: GraphNode, child: GraphNode): GraphEdge => {
+  const detailed =
+    parent.info?.ec && child.info?.ec
+      ? genEdge(parent.info, child.info)
+      : undefined;
+  return {
+    id: `${parent.id}-${child.id}`,
+    source: parent.id,
+    target: child.id,
+    label: `${parent.id}->${child.id}`,
+    fill: detailed?.fill ?? "#c6c6c6",
+    subStatement: detailed?.subStatement,
+  } as GraphEdge;
+};
+
+const nodeWithInfo = (nodes: GraphNode[], id: string): GraphNode | undefined =>
+  nodes.find((node) => sameEntity(node.id, id) && node.info?.ec);
+
+/**
+ * Adds the discovered entity once, then the edge to the node that queued it.
+ * Payloads may already have been dropped; the edge still uses the node ids.
+ */
+export const linkDiscovery = (
+  current: Graph,
+  discovered: Graph,
+  discovery: string,
+  origin: DiscoveryOrigin | undefined,
+): Graph => {
+  let nodes = current.nodes;
+  for (const node of discovered.nodes) {
+    if (!nodes.some((existing) => sameEntity(existing.id, node.id))) {
+      nodes = [...nodes, node];
+    }
+  }
+
+  const discoveredNode = nodes.find((node) => sameEntity(node.id, discovery));
+  const originNode = origin
+    ? nodes.find((node) => sameEntity(node.id, origin.originId))
+    : undefined;
+  if (!discoveredNode || !origin || !originNode) return { nodes, edges: current.edges };
+  if (sameEntity(discoveredNode.id, originNode.id))
+    return { nodes, edges: current.edges };
+
+  if (discoveredNode.info)
+    discoveredNode.info.istanciatedFrom = origin.originId;
+
+  const parent = origin.originIsParent ? originNode : discoveredNode;
+  const child = origin.originIsParent ? discoveredNode : originNode;
+  const linked = current.edges.some(
+    (edge) =>
+      sameEntity(edge.source, parent.id) && sameEntity(edge.target, child.id),
+  );
+  if (linked) return { nodes, edges: current.edges };
+
+  const parentInfo = parent.info?.ec ? parent : nodeWithInfo(discovered.nodes, parent.id);
+  const childInfo = child.info?.ec ? child : nodeWithInfo(discovered.nodes, child.id);
+  const edge = edgeBetween(
+    { ...parent, info: parentInfo?.info ?? parent.info },
+    { ...child, info: childInfo?.info ?? child.info },
+  );
+  return { nodes, edges: [...current.edges, edge] };
+};
+
 export const updateGraph = (node: NodeInfo, graph: Graph): Graph => {
-  const alreadyExists = graph.nodes.find((n) => n.id === node.ec.entity);
+  const alreadyExists = graph.nodes.find((n) =>
+    sameEntity(n.id, node.ec.entity),
+  );
 
   if (alreadyExists) return graph;
 

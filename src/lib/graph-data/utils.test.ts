@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { EntityType } from "../openid-federation/types";
+import { EntityType, NodeInfo } from "../openid-federation/types";
 import { Graph, GraphNode } from "./types";
-import { removeSubGraph } from "./utils";
+import { genNode, linkDiscovery, removeSubGraph, updateGraph } from "./utils";
 
 const node = (id: string): GraphNode =>
   ({

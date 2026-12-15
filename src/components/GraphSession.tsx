@@ -24,7 +24,9 @@ import {
 import { Graph, GraphEdge, GraphNode } from "../lib/graph-data/types";
 import {
   areDisconnected,
-  genEdge,
+  DiscoveryOrigin,
+  edgeBetween,
+  linkDiscovery,
   removeEntities as _removeEntities,
 } from "../lib/graph-data/utils";
 import {
@@ -186,6 +188,7 @@ export const GraphSessionProvider = ({
   errorDetailsRef.current = errorDetails;
   const [discoverQueue, setDiscoveryQueue] = useState<string[]>([]);
   const inFlightRef = useRef(new Set<string>());
+  const discoveryOrigins = useRef(new Map<string, DiscoveryOrigin>());
   const activeWorkersRef = useRef(0);
   const discoveryGeneration = useRef(0);
   const discoveryAbort = useRef(new AbortController());
@@ -255,7 +258,8 @@ export const GraphSessionProvider = ({
     nodes.some((n) => sameEntity(n.id, node));
   const isDisconnected = (nodeA: string, nodeB: string) =>
     areDisconnected({ nodes, edges }, nodeA, nodeB);
-  const isInDiscoveryQueue = (node: string) => discoverQueue.includes(node);
+  const isInDiscoveryQueue = (node: string) =>
+    discoverQueue.some((queued) => sameEntity(queued, node));
 
   const showNotification = () => {
     const savedNotification = document.getElementById("notification");
@@ -338,14 +342,11 @@ export const GraphSessionProvider = ({
         (ah) => sameEntity(ah, nodeB),
       );
 
+      const parent = isAuthorityHint ? nodeBData : nodeAData;
+      const child = isAuthorityHint ? nodeAData : nodeBData;
       updateGraph({
         nodes: full.nodes,
-        edges: [
-          ...full.edges,
-          !isAuthorityHint
-            ? genEdge(nodeAData.info, nodeBData.info)
-            : genEdge(nodeBData.info, nodeAData.info),
-        ],
+        edges: [...full.edges, edgeBetween(parent, child)],
       });
     });
   };
@@ -375,9 +376,23 @@ export const GraphSessionProvider = ({
         showModal("memory-pressure-modal");
       return;
     }
-    const known = new Set([...discoverQueue, ...inFlightRef.current]);
-    const fresh = ids.filter((id) => id && !known.has(id));
+    const queuedIds = [...discoverQueue, ...inFlightRef.current];
+    const fresh = ids.filter((id, index) => {
+      if (!id) return false;
+      const earlier = [...queuedIds, ...ids.slice(0, index)];
+      return !earlier.some((queued) => queued && sameEntity(queued, id));
+    });
     if (fresh.length === 0) return;
+    const menu = menuRef.current as GraphNode | undefined;
+    if (menu?.id) {
+      const hints = menu.info?.ec.payload?.authority_hints ?? [];
+      for (const id of fresh) {
+        discoveryOrigins.current.set(id, {
+          originId: menu.id,
+          originIsParent: !hints.some((hint) => sameEntity(hint, id)),
+        });
+      }
+    }
     progressRef.current = {
       done: progressRef.current.done,
       total: progressRef.current.total + fresh.length,
@@ -471,6 +486,7 @@ export const GraphSessionProvider = ({
     discoveryGeneration.current += 1;
     inFlightRef.current = new Set();
     activeWorkersRef.current = 0;
+    discoveryOrigins.current.clear();
     pumpGraphRef.current = undefined;
     progressRef.current = { done: 0, total: 0 };
     setDiscoveryRun(null);
@@ -674,6 +690,7 @@ export const GraphSessionProvider = ({
       done: progressRef.current.done + 1,
       total: progressRef.current.total,
     };
+    discoveryOrigins.current.delete(discovery);
     setDiscoveryQueue((queue) => queue.filter((id) => id !== discovery));
     publishProgress();
   };
@@ -684,35 +701,15 @@ export const GraphSessionProvider = ({
     return Promise.resolve(pumpGraphRef.current);
   };
 
-  const publishDiscovery = (
-    discovery: string,
-    discovered: Graph,
-    menu: InternalGraphNode | InternalGraphEdge | undefined,
-  ) => {
+  const publishDiscovery = (discovery: string, discovered: Graph) => {
     const current = pumpGraphRef.current;
     if (!current) return;
-    let nodes = current.nodes;
-    for (const node of discovered.nodes) {
-      if (!nodes.some((existing) => existing.id === node.id)) {
-        nodes = [...nodes, node];
-      }
-    }
-    let edges = current.edges;
-    const discoveredNode = nodes.find((node) => sameEntity(node.id, discovery));
-    const data = menu as GraphNode | undefined;
-    if (discoveredNode?.info && data?.info) {
-      discoveredNode.info.istanciatedFrom = menu?.id;
-      const isAuthorityHint = data.info.ec.payload.authority_hints?.some(
-        (hint) => sameEntity(hint, discovery),
-      );
-      edges = [
-        ...edges,
-        isAuthorityHint
-          ? genEdge(discoveredNode.info, data.info)
-          : genEdge(data.info, discoveredNode.info),
-      ];
-    }
-    const next = { nodes, edges };
+    const next = linkDiscovery(
+      current,
+      discovered,
+      discovery,
+      discoveryOrigins.current.get(discovery),
+    );
     updateGraphRef.current(next);
     // The store keeps the statements. The pump keeps its own topology copy, so
     // a full subordinate load does not retain every payload until the queue drains.
@@ -722,7 +719,6 @@ export const GraphSessionProvider = ({
   const settleDiscovery = async (discovery: string, generation: number) => {
     if (discoveryGeneration.current !== generation) return;
     const base = pumpGraphRef.current;
-    const menu = menuRef.current;
     if (!base) {
       await discoveryMerge.current(() => {
         finishDiscovery(discovery, generation);
@@ -735,7 +731,7 @@ export const GraphSessionProvider = ({
       const discovered = await discoverNode(discovery, base, signal);
       await discoveryMerge.current(() => {
         if (discoveryGeneration.current !== generation) return;
-        publishDiscovery(discovery, discovered, menu);
+        publishDiscovery(discovery, discovered);
         finishDiscovery(discovery, generation);
       });
     } catch (thrown) {
