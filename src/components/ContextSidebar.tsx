@@ -1,9 +1,4 @@
-import React, {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useIntl, FormattedMessage } from "react-intl";
 import { GraphEdge, GraphNode } from "../lib/graph-data/types";
