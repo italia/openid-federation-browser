@@ -230,6 +230,9 @@ export const GraphSessionProvider = ({
   // Node or edge the user closed. Graph updates must not open it again.
   // Cleared only when the URL asks for a different target, or the user opens one.
   const suppressedTarget = useRef<string | null>(null);
+  // Target already being fetched. Graph and URL updates must not start a second
+  // fetch that cancels this one before the payload is stored.
+  const pendingInspection = useRef<string | null>(null);
   const { record, recordLines, dialogSuppressed } = useErrorLog();
   const dialogSuppressedRef = useRef(dialogSuppressed);
   dialogSuppressedRef.current = dialogSuppressed;
@@ -527,6 +530,7 @@ export const GraphSessionProvider = ({
 
   const dismissInspection = () => {
     inspectionRequest.current += 1;
+    pendingInspection.current = null;
     const menu = menuRef.current;
     const openTarget = menu
       ? `${isEdge(menu) ? "edge" : "node"}:${menu.id}`
@@ -548,46 +552,45 @@ export const GraphSessionProvider = ({
     suppressedTarget.current = null;
   };
 
-  const onSelection = (node: string) => {
-    allowInspection();
-    setHighlighting(true);
-    setActives([cleanEntityID(node)]);
-    setSelections([cleanEntityID(node)]);
-    const data = liveRef.current.node(node);
-    if (data) {
-      const request = startInspection();
-      entityStore.hold(node);
-      void entityStore.get(node).then((info) => {
-        if (!inspectionStillOpen(request)) return;
-        if (!info) {
-          entityStore.release(node);
-          return;
-        }
-        setCurrentContextMenu({ ...data, info } as GraphNode);
-        setSidebarVisible(true);
-      });
-    }
-    setTimeout(() => {
-      setHighlighting(false);
-      setSelections([]);
-      setActives([]);
-    }, 2000);
-  };
-
   const openNodeMenu = (nodeId: string) => {
     const data = liveRef.current.node(nodeId);
     if (!data) return;
     const request = startInspection();
+    const target = `node:${nodeId}`;
+    pendingInspection.current = target;
     entityStore.hold(nodeId);
-    void entityStore.get(nodeId).then((info) => {
+    void (async () => {
+      // Discovery publishes the node before its configuration is written.
+      // Highlight is enabled at that moment, so flush the queued payload first.
+      let info = await entityStore.get(nodeId);
+      if (!info && inspectionStillOpen(request)) {
+        await flushNow();
+        info = await entityStore.get(nodeId);
+      }
       if (!inspectionStillOpen(request)) return;
+      if (pendingInspection.current === target)
+        pendingInspection.current = null;
       if (!info) {
         entityStore.release(nodeId);
         return;
       }
       setCurrentContextMenu({ ...data, info } as GraphNode);
       setSidebarVisible(true);
-    });
+    })();
+  };
+
+  const onSelection = (node: string) => {
+    allowInspection();
+    setHighlighting(true);
+    setActives([cleanEntityID(node)]);
+    setSelections([cleanEntityID(node)]);
+    setSearchParams({ node });
+    openNodeMenu(node);
+    setTimeout(() => {
+      setHighlighting(false);
+      setSelections([]);
+      setActives([]);
+    }, 2000);
   };
   openNodeMenuRef.current = openNodeMenu;
 
@@ -716,8 +719,13 @@ export const GraphSessionProvider = ({
     if (target.startsWith("node:")) {
       const nodeId = target.slice("node:".length);
       const open = menuRef.current as GraphNode | undefined;
-      if (!open?.info || !sameEntity(open.id, nodeId))
-        openNodeMenuRef.current(nodeId);
+      if (open?.info && sameEntity(open.id, nodeId)) return;
+      if (
+        pendingInspection.current &&
+        sameInspectionTarget(pendingInspection.current, target)
+      )
+        return;
+      openNodeMenuRef.current(nodeId);
       return;
     }
     const edgeId = target.slice("edge:".length);
