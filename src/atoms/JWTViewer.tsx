@@ -57,8 +57,7 @@ export const SchemaStatus = ({
       }
 
       if (headerValidationFn) {
-        const [validHead, headerrors] =
-          await headerValidationFn(decodedHeader);
+        const [validHead, headerrors] = await headerValidationFn(decodedHeader);
         if (validHead) {
           setHeaderSchemaValidity("VALID");
         } else {
