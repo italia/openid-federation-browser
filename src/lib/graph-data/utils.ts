@@ -7,6 +7,8 @@ export const genNode = (node: NodeInfo): GraphNode => {
     id: node.ec.entity,
     label: node.ec.entity,
     fill: EntityColor[node.type],
+    icon: node.ec.payload?.metadata?.federation_entity?.logo_uri,
+    entityType: node.type,
     info: node,
   } as GraphNode;
 };

@@ -1,10 +1,11 @@
 import axios from "axios";
 import { generateKeyPair, exportJWK, SignJWT, JWTPayload } from "jose";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EntityType } from "./types";
 import { Graph, GraphEdge, GraphNode } from "../graph-data/types";
 import {
   discoverNode,
+  discoverNodes,
   evaluateTrustChain,
   importView,
   trustMarkIdentifier,
@@ -264,5 +265,171 @@ describe("trustMarkIdentifier", () => {
       ),
     ).toBe("https://type.example");
     expect(trustMarkIdentifier(undefined, {})).toBe("");
+  });
+});
+
+const signedConfiguration = async (entity: string) => {
+  const { publicKey, privateKey } = await generateKeyPair("ES256");
+  const jwk = jsonToPublicKey({
+    ...(await exportJWK(publicKey)),
+    kid: "k",
+    alg: "ES256",
+  } as unknown as { [key: string]: string });
+  const payload = {
+    iss: entity,
+    sub: entity,
+    iat: Math.floor(Date.now() / 1000),
+    exp: Math.floor(Date.now() / 1000) + 3600,
+    jwks: { keys: [jwk] },
+    metadata: {},
+  };
+  return new SignJWT(payload as unknown as JWTPayload)
+    .setProtectedHeader({
+      alg: "ES256",
+      kid: "k",
+      typ: "entity-statement+jwt",
+    })
+    .sign(privateKey);
+};
+
+describe("discoverNodes", () => {
+  let consoleError: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    vi.mocked(axios.get).mockReset();
+    consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    consoleError.mockRestore();
+  });
+
+  const entities = (count: number, prefix: string) =>
+    Array.from(
+      { length: count },
+      (_, index) => `https://${prefix}-${index}.example`,
+    );
+
+  it("overlaps entity fetches and keeps every discovered node", async () => {
+    const ids = entities(4, "node");
+    const jwts = new Map(
+      await Promise.all(
+        ids.map(
+          async (entity) =>
+            [entity, await signedConfiguration(entity)] as const,
+        ),
+      ),
+    );
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const pending: Array<() => void> = [];
+
+    vi.mocked(axios.get).mockImplementation(
+      (url: string) =>
+        new Promise((resolve) => {
+          const entity = ids.find((item) => String(url).startsWith(`${item}/`));
+          inFlight += 1;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          pending.push(() => {
+            inFlight -= 1;
+            resolve({ data: jwts.get(entity ?? "") ?? "" });
+          });
+        }),
+    );
+
+    const resultPromise = discoverNodes(ids);
+    await vi.waitFor(() => {
+      expect(pending).toHaveLength(ids.length);
+    });
+    expect(maxInFlight).toBe(ids.length);
+    pending.splice(0).forEach((release) => release());
+
+    const result = await resultPromise;
+    expect(result.failed).toEqual([]);
+    expect(result.graph.nodes.map((node) => node.id).sort()).toEqual(
+      [...ids].sort(),
+    );
+  });
+
+  it("does not let one failure drop the other entities", async () => {
+    const ids = entities(2, "kept");
+    const bad = "https://bad.example";
+    const jwts = new Map(
+      await Promise.all(
+        ids.map(
+          async (entity) =>
+            [entity, await signedConfiguration(entity)] as const,
+        ),
+      ),
+    );
+    const pending: Array<() => void> = [];
+
+    vi.mocked(axios.get).mockImplementation((url: string) => {
+      if (String(url).includes(bad)) return Promise.reject(new Error("down"));
+      const entity = ids.find((item) => String(url).startsWith(`${item}/`));
+      return new Promise((resolve) => {
+        pending.push(() => resolve({ data: jwts.get(entity ?? "") ?? "" }));
+      });
+    });
+
+    const resultPromise = discoverNodes([ids[0], bad, ids[1]]);
+    await vi.waitFor(() => {
+      expect(pending).toHaveLength(ids.length);
+    });
+    pending.splice(0).forEach((release) => release());
+
+    const result = await resultPromise;
+    expect(result.failed.map((failure) => failure.entity)).toEqual([bad]);
+    expect(result.graph.nodes.map((node) => node.id).sort()).toEqual(
+      [...ids].sort(),
+    );
+  });
+
+  it("keeps at most 10 discovery requests in flight", async () => {
+    const ids = entities(12, "cap");
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const pending: Array<(value: { data: string }) => void> = [];
+
+    vi.mocked(axios.get).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          inFlight += 1;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          pending.push((value) => {
+            inFlight -= 1;
+            resolve(value);
+          });
+        }),
+    );
+
+    const resultPromise = discoverNodes(ids);
+    await vi.waitFor(() => {
+      expect(pending).toHaveLength(10);
+    });
+    expect(vi.mocked(axios.get).mock.calls).toHaveLength(10);
+    expect(maxInFlight).toBe(10);
+
+    pending.shift()?.({ data: "not-a-jwt" });
+    await vi.waitFor(() => {
+      expect(vi.mocked(axios.get).mock.calls).toHaveLength(11);
+    });
+    expect(maxInFlight).toBe(10);
+
+    let released = 1;
+    while (released < ids.length) {
+      await vi.waitFor(() => {
+        expect(pending.length).toBeGreaterThan(0);
+      });
+      pending.shift()?.({ data: "not-a-jwt" });
+      released += 1;
+    }
+
+    const result = await resultPromise;
+    expect(result.failed).toHaveLength(ids.length);
+    expect(result.graph.nodes).toEqual([]);
+    expect(maxInFlight).toBe(10);
   });
 });

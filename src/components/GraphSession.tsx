@@ -8,15 +8,19 @@ import React, {
 } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { useIntl } from "react-intl";
-import { GraphCanvasRef, InternalGraphEdge, InternalGraphNode } from "reagraph";
+import { InternalGraphEdge, InternalGraphNode } from "reagraph";
 import {
   discoverNode,
-  discoverNodes,
   evaluateTrustChain,
   exportView,
   importView,
+  isAbortError,
   traverseUp,
 } from "../lib/openid-federation/trustChain";
+import {
+  createSerialQueue,
+  DISCOVERY_CONCURRENCY,
+} from "../lib/openid-federation/requestPool";
 import { Graph, GraphEdge, GraphNode } from "../lib/graph-data/types";
 import {
   areDisconnected,
@@ -34,6 +38,15 @@ import {
 } from "../lib/utils";
 import { loggedFromThrown, ModalErrorHandler } from "../lib/errors";
 import { useErrorLog } from "../lib/errorLog";
+import { entityStore } from "../lib/entity-store";
+import { useDiscoveryProgress } from "../lib/discoveryProgress";
+import { GraphViewportHandle, ViewEngineId } from "../lib/graph-view/types";
+import {
+  indexToGraph,
+  isSessionIndex,
+  slimGraph,
+  toSessionIndex,
+} from "../lib/graph-view/session";
 import {
   claimPendingAddition,
   CURRENT_SESSION_KEY,
@@ -44,8 +57,18 @@ import {
 } from "../lib/discoveryRequest";
 
 export interface GraphSessionValue {
-  canvasRef: React.RefObject<GraphCanvasRef | null>;
+  viewportRef: React.RefObject<GraphViewportHandle | null>;
   nodes: GraphNode[];
+  logosVisible: boolean;
+  toggleLogos: () => void;
+  setGapPx: (gap: number) => void;
+  arrangeNodes: () => void;
+  shrinkNodes: () => void;
+  centerView: () => void;
+  engine: ViewEngineId;
+  setEngine: (engine: ViewEngineId) => void;
+  expanded: string[];
+  toggleExpanded: (id: string) => void;
   edges: GraphEdge[];
   selections: string[];
   actives: string[];
@@ -103,13 +126,26 @@ export const useGraphSession = () => {
   return value;
 };
 
+const readStoredGap = () => {
+  const stored = Number(localStorage.getItem("node-gap"));
+  return Number.isFinite(stored) && stored > 0 ? stored : 24;
+};
+
 export const GraphSessionProvider = ({
   children,
 }: {
   children: React.ReactNode;
 }) => {
   const intl = useIntl();
-  const canvasRef = useRef<GraphCanvasRef | null>(null);
+  const viewportRef = useRef<GraphViewportHandle | null>(null);
+  const gapRef = useRef(readStoredGap());
+  const [logosVisible, setLogosVisible] = useState(true);
+  const [engine, setEngineState] = useState<ViewEngineId>(() => {
+    const stored = localStorage.getItem("view-engine");
+    if (stored === "reagraph" || stored === "sigma") return stored;
+    return "reagraph";
+  });
+  const [expanded, setExpanded] = useState<string[]>([]);
   const [reloadId, setReloadId] = useState(0);
   const graphRef = useRef<Graph>({ nodes: [], edges: [] });
   const readyRef = useRef(false);
@@ -130,23 +166,55 @@ export const GraphSessionProvider = ({
   const [currentContextMenu, setCurrentContextMenu] = useState<
     InternalGraphNode | InternalGraphEdge | undefined
   >(undefined);
+  const menuRef = useRef(currentContextMenu);
+  menuRef.current = currentContextMenu;
   const [errorModalText, setErrorModalText] = useState(new Error());
   const [errorDetails, setErrorDetails] = useState<string[] | undefined>(
     undefined,
   );
+  const errorDetailsRef = useRef<string[] | undefined>(undefined);
+  errorDetailsRef.current = errorDetails;
   const [discoverQueue, setDiscoveryQueue] = useState<string[]>([]);
+  const inFlightRef = useRef(new Set<string>());
+  const activeWorkersRef = useRef(0);
+  const discoveryGeneration = useRef(0);
+  const discoveryAbort = useRef(new AbortController());
+  const progressRef = useRef({ done: 0, total: 0 });
+  const stopDiscoveryRef = useRef<() => void>(() => {});
+  const { setRun: setDiscoveryRun } = useDiscoveryProgress();
+  const pumpGraphRef = useRef<Graph | undefined>(undefined);
+  const hydratingRef = useRef<Promise<Graph> | undefined>(undefined);
+  const discoveryMerge = useRef(createSerialQueue());
   const [toDiscoverList, setToDiscoverList] = useState<string[]>([]);
   const [sidebarVisible, setSidebarVisible] = useState(false);
   const [, setSearchParams] = useSearchParams();
   const location = useLocation();
   const { record, recordLines } = useErrorLog();
 
-  const updateGraph = ({ nodes: nextNodes, edges: nextEdges }: Graph) => {
-    const next = { nodes: nextNodes, edges: nextEdges };
-    graphRef.current = next;
-    setNodes(nextNodes);
-    setEdges(nextEdges);
-    sessionStorage.setItem(CURRENT_SESSION_KEY, JSON.stringify(next));
+  const updateGraph = (next: Graph) => {
+    const grew = next.nodes.length > graphRef.current.nodes.length;
+    const slim = slimGraph(next);
+    // Topology is visible to the next discovery immediately. React state
+    // follows the IndexedDB write, in call order, so a reload can hydrate.
+    graphRef.current = slim;
+    const stored = entityStore.putGraph(next);
+    const publish = () => {
+      setNodes(slim.nodes);
+      setEdges(slim.edges);
+      try {
+        sessionStorage.setItem(
+          CURRENT_SESSION_KEY,
+          JSON.stringify(toSessionIndex(next)),
+        );
+      } catch {
+        // IndexedDB already holds the entity payloads. The slim index is the
+        // only sessionStorage copy, and a quota error leaves that store intact.
+      }
+      if (grew) scheduleArrange();
+    };
+    chainRef.current = chainRef.current.then(() =>
+      stored.then(publish, publish),
+    );
   };
   updateGraphRef.current = updateGraph;
 
@@ -158,10 +226,10 @@ export const GraphSessionProvider = ({
     );
   }, []);
 
-  const scheduleFit = () => {
+  const scheduleArrange = () => {
     window.clearTimeout(fitTimer.current);
     fitTimer.current = window.setTimeout(() => {
-      canvasRef.current?.fitNodesInView();
+      viewportRef.current?.arrange(gapRef.current);
     }, 400);
   };
 
@@ -189,7 +257,7 @@ export const GraphSessionProvider = ({
         { name: name.replace("session-", "") },
       ),
     );
-    persistSession(canvasRef.current?.exportCanvas() as string);
+    persistSession(viewportRef.current?.exportImage() || "");
     showNotification();
   };
 
@@ -218,21 +286,19 @@ export const GraphSessionProvider = ({
     if (logged && logged.length > 0) record(logged);
     else recordLines(details);
 
-    if (isModalShowed("error-modal")) {
-      const failed = [...(details || []), ...(errorDetails || [])];
-      setErrorModalText(
-        new Error(`Failed to discover ${failed.length} entities`),
-      );
-      setErrorDetails(failed);
-      return;
-    }
-
+    const shown = isModalShowed("error-modal");
+    const next = shown
+      ? [...(details || []), ...(errorDetailsRef.current || [])]
+      : details;
+    errorDetailsRef.current = next;
     setErrorModalText(
-      new Error(`Failed to discover ${(details || []).length} entities`),
+      new Error(`Failed to discover ${(next || []).length} entities`),
     );
-    setErrorDetails(details);
-    showModal("error-modal");
+    setErrorDetails(next);
+    if (!shown) showModal("error-modal");
   };
+  const onModalErrorRef = useRef(onModalError);
+  onModalErrorRef.current = onModalError;
 
   reportRef.current = (url: string, error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
@@ -244,22 +310,24 @@ export const GraphSessionProvider = ({
   };
 
   const onEdgeAdd = (nodeA: string, nodeB: string) => {
-    const nodeAData = nodes.find((node) => sameEntity(node.id, nodeA));
-    const nodeBData = nodes.find((node) => sameEntity(node.id, nodeB));
-    if (!nodeAData || !nodeBData) return;
+    void entityStore.hydrate(graphRef.current, [nodeA, nodeB]).then((full) => {
+      const nodeAData = full.nodes.find((node) => sameEntity(node.id, nodeA));
+      const nodeBData = full.nodes.find((node) => sameEntity(node.id, nodeB));
+      if (!nodeAData?.info || !nodeBData?.info) return;
 
-    const isAuthorityHint = nodeAData.info.ec.payload.authority_hints?.some(
-      (ah) => sameEntity(ah, nodeB),
-    );
+      const isAuthorityHint = nodeAData.info.ec.payload.authority_hints?.some(
+        (ah) => sameEntity(ah, nodeB),
+      );
 
-    updateGraph({
-      nodes,
-      edges: [
-        ...edges,
-        !isAuthorityHint
-          ? genEdge(nodeAData.info, nodeBData.info)
-          : genEdge(nodeBData.info, nodeAData.info),
-      ],
+      updateGraph({
+        nodes: full.nodes,
+        edges: [
+          ...full.edges,
+          !isAuthorityHint
+            ? genEdge(nodeAData.info, nodeBData.info)
+            : genEdge(nodeBData.info, nodeAData.info),
+        ],
+      });
     });
   };
 
@@ -267,10 +335,40 @@ export const GraphSessionProvider = ({
     updateGraph({ nodes, edges: edges.filter((edge) => edge.id !== id) });
   };
 
+  const publishProgress = () => {
+    const { done, total } = progressRef.current;
+    if (total <= 0 || done >= total) {
+      progressRef.current = { done: 0, total: 0 };
+      setDiscoveryRun(null);
+      return;
+    }
+    setDiscoveryRun({
+      done,
+      total,
+      stop: () => stopDiscoveryRef.current(),
+    });
+  };
+
+  const enqueueDiscovery = (ids: string[]) => {
+    const known = new Set([...discoverQueue, ...inFlightRef.current]);
+    const fresh = ids.filter((id) => id && !known.has(id));
+    if (fresh.length === 0) return;
+    progressRef.current = {
+      done: progressRef.current.done,
+      total: progressRef.current.total + fresh.length,
+    };
+    setDiscoveryQueue((queue) => {
+      const queued = new Set(queue);
+      const extra = fresh.filter((id) => !queued.has(id));
+      return extra.length === 0 ? queue : [...queue, ...extra];
+    });
+    publishProgress();
+  };
+
   const onNodesAdd = (entityIds: string[]) => {
     if (entityIds.length === 0) return;
     if (entityIds.length === 1) {
-      setDiscoveryQueue([...discoverQueue, ...entityIds]);
+      enqueueDiscovery(entityIds);
       return;
     }
     setToDiscoverList(entityIds);
@@ -281,7 +379,15 @@ export const GraphSessionProvider = ({
     setHighlighting(true);
     setActives([cleanEntityID(node)]);
     setSelections([cleanEntityID(node)]);
-    setCurrentContextMenu(nodes.find((n) => sameEntity(n.id, node)));
+    const data = graphRef.current.nodes.find((n) => sameEntity(n.id, node));
+    if (data) {
+      void entityStore.get(node).then((info) => {
+        if (!info) return;
+        entityStore.pin(node);
+        setCurrentContextMenu({ ...data, info } as GraphNode);
+        setSidebarVisible(true);
+      });
+    }
     setTimeout(() => {
       setHighlighting(false);
       setSelections([]);
@@ -290,17 +396,25 @@ export const GraphSessionProvider = ({
   };
 
   const openNodeMenu = (nodeId: string) => {
-    const data = nodes.find((n) => sameEntity(n.id, nodeId));
+    const data = graphRef.current.nodes.find((n) => sameEntity(n.id, nodeId));
     if (!data) return;
-    setCurrentContextMenu(data);
-    setSidebarVisible(true);
+    void entityStore.get(nodeId).then((info) => {
+      if (!info) return;
+      entityStore.pin(nodeId);
+      setCurrentContextMenu({ ...data, info } as GraphNode);
+      setSidebarVisible(true);
+    });
   };
 
   const openEdgeMenu = (edgeId: string) => {
-    const data = edges.find((e) => e.id === edgeId);
+    const data = graphRef.current.edges.find((e) => e.id === edgeId);
     if (!data) return;
-    setCurrentContextMenu(data);
-    setSidebarVisible(true);
+    void entityStore.getStatement(edgeId).then((statement) => {
+      setCurrentContextMenu(
+        statement ? { ...data, subStatement: statement } : data,
+      );
+      setSidebarVisible(true);
+    });
   };
 
   const toggleNodeSelection = (nodeId: string) => {
@@ -319,8 +433,25 @@ export const GraphSessionProvider = ({
     setSelections([]);
   };
 
+  const resetDiscovery = () => {
+    discoveryAbort.current.abort();
+    discoveryAbort.current = new AbortController();
+    discoveryGeneration.current += 1;
+    inFlightRef.current = new Set();
+    activeWorkersRef.current = 0;
+    pumpGraphRef.current = undefined;
+    hydratingRef.current = undefined;
+    progressRef.current = { done: 0, total: 0 };
+    setDiscoveryRun(null);
+  };
+  stopDiscoveryRef.current = () => {
+    resetDiscovery();
+    setDiscoveryQueue([]);
+  };
+
   const clearViewport = () => {
     window.clearTimeout(fitTimer.current);
+    resetDiscovery();
     graphRef.current = { nodes: [], edges: [] };
     setNodes([]);
     setEdges([]);
@@ -336,21 +467,35 @@ export const GraphSessionProvider = ({
     sessionStorage.removeItem("currentSessionName");
     sessionStorage.removeItem(TRUST_ANCHOR_URL_KEY);
     sessionStorage.removeItem(PENDING_ADDITION_KEY);
-    canvasRef.current?.resetControls(true);
+    viewportRef.current?.reset();
   };
 
   useEffect(() => {
     if (location.pathname !== "/graphView") return;
     const reqQuery = location.search.replace("?", "").split("&");
     const node = reqQuery.find((q) => q.startsWith("node="));
-    if (node) openNodeMenu(decodeURIComponent(node.split("=")[1]));
+    if (node) {
+      const nodeId = decodeURIComponent(node.split("=")[1]);
+      const open = menuRef.current as GraphNode | undefined;
+      if (!open?.info || !sameEntity(open.id, nodeId)) openNodeMenu(nodeId);
+    }
     const edge = reqQuery.find((q) => q.startsWith("edge="));
-    if (edge) openEdgeMenu(decodeURIComponent(edge.split("=")[1]));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (edge) {
+      const edgeId = decodeURIComponent(edge.split("=")[1]);
+      const open = menuRef.current as GraphEdge | undefined;
+      if (!open || !("source" in open) || open.id !== edgeId)
+        openEdgeMenu(edgeId);
+    }
   }, [location, nodes, edges]);
 
   useEffect(() => {
-    setTc(evaluateTrustChain({ nodes, edges }, selections));
+    let cancelled = false;
+    void entityStore.hydrate(graphRef.current, selections).then((full) => {
+      if (!cancelled) setTc(evaluateTrustChain(full, selections));
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [nodes, edges, selections]);
 
   useEffect(() => {
@@ -392,30 +537,38 @@ export const GraphSessionProvider = ({
         const storedView = sessionStorage.getItem(CURRENT_SESSION_KEY);
         if (storedView) {
           try {
-            const imported = await importView(storedView);
-            if (cancelled) return;
-            if (imported.errors.length > 0) {
-              record(
-                imported.errors.map(([entity, error]) =>
-                  loggedFromThrown("import", error, entity),
-                ),
-              );
-              if (!isModalShowed("error-modal")) {
-                setErrorModalText(
-                  new Error(
-                    intl.formatMessage({ id: "failed_to_load_some_entities" }),
+            const parsed = JSON.parse(storedView) as unknown;
+            if (isSessionIndex(parsed)) {
+              graph = await entityStore.hydrate(indexToGraph(parsed));
+              loaded = graph.nodes.length > 0;
+            } else {
+              const imported = await importView(storedView);
+              if (cancelled) return;
+              if (imported.errors.length > 0) {
+                record(
+                  imported.errors.map(([entity, error]) =>
+                    loggedFromThrown("import", error, entity),
                   ),
                 );
-                setErrorDetails(
-                  imported.errors.map(
-                    ([entity, error]) => `${entity} - ${error.message}`,
-                  ),
-                );
-                showModal("error-modal");
+                if (!isModalShowed("error-modal")) {
+                  setErrorModalText(
+                    new Error(
+                      intl.formatMessage({
+                        id: "failed_to_load_some_entities",
+                      }),
+                    ),
+                  );
+                  setErrorDetails(
+                    imported.errors.map(
+                      ([entity, error]) => `${entity} - ${error.message}`,
+                    ),
+                  );
+                  showModal("error-modal");
+                }
               }
+              graph = imported.graph;
+              loaded = true;
             }
-            graph = imported.graph;
-            loaded = true;
           } catch (error) {
             if (!cancelled) {
               onModalError(
@@ -456,7 +609,7 @@ export const GraphSessionProvider = ({
         if (cancelled || !loaded) return;
         graphRef.current = graph;
         updateGraphRef.current(graph);
-        if (refit && graph.nodes.length > 0) scheduleFit();
+        if (refit && graph.nodes.length > 0) scheduleArrange();
       } finally {
         if (!cancelled) readyRef.current = true;
       }
@@ -471,57 +624,181 @@ export const GraphSessionProvider = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reloadId, runExclusive]);
 
-  useEffect(() => {
-    if (discoverQueue.length === 0) return;
+  const finishDiscovery = (discovery: string, generation: number) => {
+    if (discoveryGeneration.current !== generation) return;
+    inFlightRef.current.delete(discovery);
+    activeWorkersRef.current = Math.max(0, activeWorkersRef.current - 1);
+    progressRef.current = {
+      done: progressRef.current.done + 1,
+      total: progressRef.current.total,
+    };
+    setDiscoveryQueue((queue) => queue.filter((id) => id !== discovery));
+    publishProgress();
+  };
 
-    const [discovery, ...rest] = discoverQueue;
+  const ensurePumpGraph = (): Promise<Graph> => {
+    if (pumpGraphRef.current) return Promise.resolve(pumpGraphRef.current);
+    if (!hydratingRef.current) {
+      const generation = discoveryGeneration.current;
+      const pending = entityStore.hydrate(graphRef.current).then((graph) => {
+        if (
+          discoveryGeneration.current === generation &&
+          hydratingRef.current === pending
+        ) {
+          pumpGraphRef.current = graph;
+        }
+        return pumpGraphRef.current ?? graph;
+      });
+      hydratingRef.current = pending;
+    }
+    return hydratingRef.current;
+  };
 
-    discoverNodes([discovery], { nodes, edges }).then((result) => {
-      if (result.failed.find((f) => f.entity === discovery)) {
-        setFailedNodes([...failedNodes, discovery]);
-        onModalError(
-          result.failed.map((f) => `${f.entity} - ${f.error.message}`),
-          result.failed.map((f) =>
-            loggedFromThrown("discovery", f.error, f.entity),
-          ),
-        );
-        setDiscoveryQueue(rest);
+  const publishDiscovery = (
+    discovery: string,
+    discovered: Graph,
+    menu: InternalGraphNode | InternalGraphEdge | undefined,
+  ) => {
+    const current = pumpGraphRef.current;
+    if (!current) return;
+    let nodes = current.nodes;
+    for (const node of discovered.nodes) {
+      if (!nodes.some((existing) => existing.id === node.id)) {
+        nodes = [...nodes, node];
       }
-
-      const data = currentContextMenu as GraphNode;
-      const discoveredNode = result.graph.nodes.find((n) =>
-        sameEntity(n.id, discovery),
+    }
+    let edges = current.edges;
+    const discoveredNode = nodes.find((node) => sameEntity(node.id, discovery));
+    const data = menu as GraphNode | undefined;
+    if (discoveredNode?.info && data?.info) {
+      discoveredNode.info.istanciatedFrom = menu?.id;
+      const isAuthorityHint = data.info.ec.payload.authority_hints?.some(
+        (hint) => sameEntity(hint, discovery),
       );
+      edges = [
+        ...edges,
+        isAuthorityHint
+          ? genEdge(discoveredNode.info, data.info)
+          : genEdge(data.info, discoveredNode.info),
+      ];
+    }
+    const next = { nodes, edges };
+    pumpGraphRef.current = next;
+    updateGraphRef.current(next);
+  };
 
-      if (!discoveredNode) {
-        setDiscoveryQueue(rest);
+  const settleDiscovery = async (discovery: string, generation: number) => {
+    if (discoveryGeneration.current !== generation) return;
+    const base = pumpGraphRef.current;
+    const menu = menuRef.current;
+    if (!base) {
+      await discoveryMerge.current(() => {
+        finishDiscovery(discovery, generation);
+      });
+      return;
+    }
+
+    const signal = discoveryAbort.current.signal;
+    try {
+      const discovered = await discoverNode(discovery, base, signal);
+      await discoveryMerge.current(() => {
+        if (discoveryGeneration.current !== generation) return;
+        publishDiscovery(discovery, discovered, menu);
+        finishDiscovery(discovery, generation);
+      });
+    } catch (thrown) {
+      if (discoveryGeneration.current !== generation || isAbortError(thrown)) {
         return;
       }
-
-      discoveredNode.info.istanciatedFrom = currentContextMenu?.id;
-
-      const isAuthorityHint = data.info.ec.payload.authority_hints?.some((ah) =>
-        sameEntity(ah, discovery),
-      );
-
-      updateGraph({
-        nodes: result.graph.nodes,
-        edges: [
-          ...result.graph.edges,
-          isAuthorityHint
-            ? genEdge(discoveredNode.info, data.info)
-            : genEdge(data.info, discoveredNode.info),
-        ],
+      await discoveryMerge.current(() => {
+        if (discoveryGeneration.current !== generation) return;
+        const error =
+          thrown instanceof Error ? thrown : new Error(String(thrown));
+        setFailedNodes((prev) =>
+          prev.includes(discovery) ? prev : [...prev, discovery],
+        );
+        onModalErrorRef.current(
+          [`${discovery} - ${error.message}`],
+          [loggedFromThrown("discovery", thrown, discovery)],
+        );
+        finishDiscovery(discovery, generation);
       });
-      setDiscoveryQueue(rest);
-    });
+    }
+  };
+
+  useEffect(() => {
+    if (discoverQueue.length === 0 && activeWorkersRef.current === 0) {
+      pumpGraphRef.current = undefined;
+      hydratingRef.current = undefined;
+      return;
+    }
+
+    const pending = discoverQueue.filter((id) => !inFlightRef.current.has(id));
+    const room = DISCOVERY_CONCURRENCY - activeWorkersRef.current;
+    if (pending.length === 0 || room <= 0) return;
+
+    const batch = pending.slice(0, room);
+    const generation = discoveryGeneration.current;
+    for (const id of batch) inFlightRef.current.add(id);
+    activeWorkersRef.current += batch.length;
+
+    void (async () => {
+      try {
+        await ensurePumpGraph();
+      } catch (thrown) {
+        await discoveryMerge.current(() => {
+          if (discoveryGeneration.current !== generation) return;
+          const error =
+            thrown instanceof Error ? thrown : new Error(String(thrown));
+          for (const discovery of batch) {
+            setFailedNodes((prev) =>
+              prev.includes(discovery) ? prev : [...prev, discovery],
+            );
+            onModalErrorRef.current(
+              [`${discovery} - ${error.message}`],
+              [loggedFromThrown("discovery", thrown, discovery)],
+            );
+            finishDiscovery(discovery, generation);
+          }
+        });
+        return;
+      }
+      if (discoveryGeneration.current !== generation) return;
+      await Promise.all(
+        batch.map((discovery) => settleDiscovery(discovery, generation)),
+      );
+    })();
+    // The pump reads the queue and keeps in-flight ids on refs. Restarting
+    // it for every closure change would discover the same entity twice.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [discoverQueue]);
 
   const value: GraphSessionValue = {
-    canvasRef,
+    viewportRef,
     nodes,
     edges,
+    logosVisible,
+    toggleLogos: () => setLogosVisible((visible) => !visible),
+    setGapPx: (gap: number) => {
+      const next = Number.isFinite(gap) && gap > 0 ? gap : 24;
+      gapRef.current = next;
+      localStorage.setItem("node-gap", String(next));
+    },
+    arrangeNodes: () => viewportRef.current?.arrange(gapRef.current),
+    shrinkNodes: () => viewportRef.current?.shrink(gapRef.current),
+    centerView: () => viewportRef.current?.center(),
+    engine,
+    setEngine: (next: ViewEngineId) => {
+      localStorage.setItem("view-engine", next);
+      setEngineState(next);
+    },
+    expanded,
+    toggleExpanded: (id: string) =>
+      setExpanded((current) =>
+        current.includes(id)
+          ? current.filter((item) => item !== id)
+          : [...current, id],
+      ),
     selections,
     actives,
     highlighting,
@@ -548,11 +825,16 @@ export const GraphSessionProvider = ({
     isDiscovered,
     isDisconnected,
     isInDiscoveryQueue,
-    acceptDiscoverList: () =>
-      setDiscoveryQueue([...discoverQueue, ...toDiscoverList]),
+    acceptDiscoverList: () => {
+      enqueueDiscovery(toDiscoverList);
+      setToDiscoverList([]);
+    },
     dismissDiscoverList: () => setToDiscoverList([]),
-    exportGraph: (staticExport: boolean) =>
-      downloadJsonFile(exportView({ nodes, edges }, staticExport)),
+    exportGraph: (staticExport: boolean) => {
+      void entityStore.hydrate(graphRef.current).then((full) => {
+        downloadJsonFile(exportView(full, staticExport));
+      });
+    },
     saveNamedSession: (name: string) => {
       sessionStorage.setItem("currentSessionName", `session-${name}`);
       setNotification(
@@ -561,11 +843,13 @@ export const GraphSessionProvider = ({
           { name: name.replace("session-", "") },
         ),
       );
-      persistSession(canvasRef.current?.exportCanvas() as string);
+      persistSession(viewportRef.current?.exportImage() || "");
       showNotification();
     },
     addEntity: (entityID: string) => {
-      discoverNode(entityID, { nodes, edges })
+      void entityStore
+        .hydrate(graphRef.current)
+        .then((full) => discoverNode(entityID, full))
         .then(updateGraph)
         .catch((e) =>
           onModalError(

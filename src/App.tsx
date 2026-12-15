@@ -2,6 +2,10 @@ import "./App.css";
 import React from "react";
 import { Header } from "./components/Header";
 import { Footer } from "./atoms/Footer";
+import {
+  DiscoveryBar,
+  DiscoveryProgressProvider,
+} from "./lib/discoveryProgress";
 import { BrowserRouter, Route, Routes, useLocation } from "react-router-dom";
 import { FormattedMessage } from "react-intl";
 import { useEffect, useRef, useState } from "react";
@@ -110,27 +114,30 @@ const App = () => {
       <LocaleProvider>
         <BrowserRouter basename={import.meta.env.VITE_BASE_PATH}>
           <ErrorLogProvider>
-            <Header />
-            <main id="main-content" className="app-main">
-              {corsEnabled && (
-                <div className="container mt-3">
-                  <div className="alert alert-warning" role="alert">
-                    <FormattedMessage id="cors_warning" />
-                    <a
-                      href={`${import.meta.env.VITE_CORS_DOCS_URL}` || "/"}
-                      className="alert-link ms-2"
-                    >
-                      <FormattedMessage id="read_more" />
-                    </a>
+            <DiscoveryProgressProvider>
+              <Header />
+              <main id="main-content" className="app-main">
+                {corsEnabled && (
+                  <div className="container mt-3">
+                    <div className="alert alert-warning" role="alert">
+                      <FormattedMessage id="cors_warning" />
+                      <a
+                        href={`${import.meta.env.VITE_CORS_DOCS_URL}` || "/"}
+                        className="alert-link ms-2"
+                      >
+                        <FormattedMessage id="read_more" />
+                      </a>
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
 
-              <div className={bodyStyle.bodyContainer}>
-                <AppRoutes />
-              </div>
-            </main>
-            <Footer />
+                <div className={bodyStyle.bodyContainer}>
+                  <AppRoutes />
+                </div>
+              </main>
+              <DiscoveryBar />
+              <Footer />
+            </DiscoveryProgressProvider>
           </ErrorLogProvider>
         </BrowserRouter>
         <canvas id="canvas" style={{ display: "none" }}></canvas>

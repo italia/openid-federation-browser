@@ -52,6 +52,7 @@ export interface EntityConfigurationPayload {
     federation_entity: {
       contacts: string[];
       federation_fetch_endpoint: string;
+      logo_uri?: string;
       homepage_uri: string;
       organization_name: string;
       federation_list_endpoint: string;

@@ -80,7 +80,7 @@ To test the application start the development server using "npm run start" and i
 
 > npx cypress open
 
-At this point select E2E testing and one of the installed browser as a platform.
+At this point select E2E testing and Chrome. Cypress no longer runs the suite in Electron.
 For the correct functioning it's necessary install a CORS Plugin (see [here](https://github.com/italia/openid-federation-browser/blob/main/SETUP.md#cors-restriction)) and enabling it before the tests start.
 
 ### Add your Federation in the Assets

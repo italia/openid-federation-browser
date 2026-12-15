@@ -20,6 +20,7 @@ const ALLOWED_IDENTICAL_KEYS = new Set([
   "error_console_source_discovery",
   "trust_mark_id_placeholder",
   "subordinate_placeholder",
+  "logo",
 ]);
 
 /** UI verbs that must not appear as standalone English leftovers in Italian. */

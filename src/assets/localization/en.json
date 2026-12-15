@@ -123,6 +123,7 @@
   "restore": "Restore",
   "delete": "Delete",
   "drag_info": "Hold Shift and drag to select multiple nodes",
+  "cluster_info": "Double-click a group to expand or collapse it",
   "trust_marks_listing_endpoint": "Trust Marks listing endpoint",
   "entity_type_label": "Entity type",
   "loaded_file": "Loaded file:",
@@ -149,6 +150,8 @@
   "add_all_filtered": "Add all filtered",
   "highlight": "Highlight",
   "discovery": "Discovery",
+  "stop_discovery": "Stop",
+  "discovery_progress": "{done} of {total}",
   "load": "Load",
   "saved_session": "Saved: {name}",
   "trust_chain_copied": "Trust Chain copied to clipboard",
@@ -156,5 +159,12 @@
   "failed_to_load_current_session": "Failed to load the current session",
   "trust_mark_id_placeholder": "Trust Mark ID",
   "entity_type_placeholder": "Entity type",
-  "subordinate_placeholder": "Subordinate"
+  "subordinate_placeholder": "Subordinate",
+  "logo": "Logo",
+  "show_logos": "Show/Hide Logos",
+  "space_nodes": "Space nodes",
+  "shrink_nodes": "Shrink nodes",
+  "center_view": "Center view",
+  "node_gap": "Gap (px)",
+  "view_engine": "View engine"
 }

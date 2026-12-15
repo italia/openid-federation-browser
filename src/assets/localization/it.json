@@ -123,6 +123,7 @@
   "restore": "Ripristina",
   "delete": "Elimina",
   "drag_info": "Tieni premuto Shift e trascina per selezionare più nodi",
+  "cluster_info": "Doppio clic su un gruppo per esploderlo o imploderlo",
   "trust_marks_listing_endpoint": "Endpoint di elenco dei Trust Mark",
   "entity_type_label": "Tipo entità",
   "loaded_file": "File caricato:",
@@ -149,6 +150,8 @@
   "add_all_filtered": "Aggiungi tutte le filtrate",
   "highlight": "Evidenzia",
   "discovery": "Discovery",
+  "stop_discovery": "Interrompi",
+  "discovery_progress": "{done} di {total}",
   "load": "Carica",
   "saved_session": "Salvata: {name}",
   "trust_chain_copied": "Trust Chain copiata negli appunti",
@@ -156,5 +159,12 @@
   "failed_to_load_current_session": "Impossibile caricare la sessione corrente",
   "trust_mark_id_placeholder": "Trust Mark ID",
   "entity_type_placeholder": "Tipo entità",
-  "subordinate_placeholder": "Subordinate"
+  "subordinate_placeholder": "Subordinate",
+  "logo": "Logo",
+  "show_logos": "Mostra/Nascondi Loghi",
+  "space_nodes": "Distanzia nodi",
+  "shrink_nodes": "Avvicina nodi",
+  "center_view": "Centra vista",
+  "node_gap": "Buffer (px)",
+  "view_engine": "Motore della vista"
 }

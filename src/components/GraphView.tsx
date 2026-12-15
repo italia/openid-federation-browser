@@ -1,6 +1,4 @@
-import React from "react";
-import { GraphCanvas, GraphCanvasRef } from "reagraph";
-import { GraphEdge } from "../lib/graph-data/types";
+import React, { useMemo, useRef } from "react";
 import { ContextSideBar } from "./ContextSidebar";
 import { WarningModalAtom } from "../atoms/WarningModal";
 import { InputModalAtom } from "../atoms/InputModal";
@@ -9,9 +7,30 @@ import { FormattedMessage } from "react-intl";
 import styles from "../css/BodyComponent.module.css";
 import headerStyle from "../css/Header.module.css";
 import { GraphSessionProvider, useGraphSession } from "./GraphSession";
+import { GraphStage } from "./graph-engines/GraphStage";
+import { GraphViewportHandle } from "../lib/graph-view/types";
+import {
+  clusteringActive,
+  isClusterParent,
+  projectVisible,
+} from "../lib/graph-view/project";
 
 const GraphViewBody = () => {
   const session = useGraphSession();
+  const clickTimer = useRef<number | undefined>(undefined);
+  const clusters = useMemo(
+    () => clusteringActive(session.nodes, session.edges),
+    [session.nodes, session.edges],
+  );
+  const visible = useMemo(
+    () =>
+      projectVisible(session.nodes, session.edges, {
+        expanded: session.expanded,
+        logos: true,
+        showLabels: true,
+      }),
+    [session.nodes, session.edges, session.expanded],
+  );
 
   return (
     <>
@@ -78,22 +97,45 @@ const GraphViewBody = () => {
             onEntityAdd={session.onEntityAdd}
             onClearViewport={session.onClearViewport}
             canClear={session.nodes.length > 0}
+            logosVisible={session.logosVisible}
+            onToggleLogos={session.toggleLogos}
+            onGapChange={session.setGapPx}
+            onArrange={session.arrangeNodes}
+            onShrink={session.shrinkNodes}
+            onCenter={session.centerView}
+            engine={session.engine}
+            onEngineChange={session.setEngine}
           />
-          <GraphCanvas
-            ref={session.canvasRef as React.Ref<GraphCanvasRef>}
-            nodes={session.nodes}
-            edges={session.edges}
+          <GraphStage
+            key={session.engine}
+            ref={session.viewportRef as React.Ref<GraphViewportHandle>}
+            engine={session.engine}
+            nodes={visible.nodes}
+            edges={visible.edges}
             selections={session.selections}
             actives={session.actives}
-            onNodeClick={(node) => session.toggleNodeSelection(node.id)}
+            logosVisible={session.logosVisible}
+            onNodeClick={(id) => {
+              window.clearTimeout(clickTimer.current);
+              if (!isClusterParent(session.nodes, session.edges, id)) {
+                session.toggleNodeSelection(id);
+                return;
+              }
+              clickTimer.current = window.setTimeout(() => {
+                session.toggleNodeSelection(id);
+              }, 350);
+            }}
+            onNodeDoubleClick={(id) => {
+              window.clearTimeout(clickTimer.current);
+              if (!isClusterParent(session.nodes, session.edges, id))
+                return false;
+              session.toggleExpanded(id);
+              return true;
+            }}
             onCanvasClick={session.clearSelection}
-            lassoType="node"
+            onNodeContextMenu={(id) => session.openNodeMenu(id)}
+            onEdgeContextMenu={(id) => session.openEdgeMenu(id)}
             onLassoEnd={(next) => session.setSelections(next)}
-            draggable
-            onNodeContextMenu={(node) => session.openNodeMenu(node.id)}
-            onEdgeContextMenu={(edge) =>
-              session.openEdgeMenu((edge as GraphEdge).id)
-            }
           />
         </div>
       </div>
@@ -118,13 +160,24 @@ const GraphViewBody = () => {
           position: "absolute",
           bottom: 0,
           right: 0,
-          background: "rgba(0, 0, 0, .5)",
-          color: "white",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "flex-end",
+          gap: 4,
         }}
       >
-        <span className={headerStyle.headerText} style={{ margin: 5 }}>
-          <FormattedMessage id="drag_info" />
-        </span>
+        {clusters && (
+          <div style={{ background: "rgba(0, 0, 0, .5)", color: "white" }}>
+            <span className={headerStyle.headerText} style={{ margin: 5 }}>
+              <FormattedMessage id="cluster_info" />
+            </span>
+          </div>
+        )}
+        <div style={{ background: "rgba(0, 0, 0, .5)", color: "white" }}>
+          <span className={headerStyle.headerText} style={{ margin: 5 }}>
+            <FormattedMessage id="drag_info" />
+          </span>
+        </div>
       </div>
     </>
   );

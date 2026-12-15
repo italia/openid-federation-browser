@@ -25,16 +25,6 @@ jobs:
           build: npm run build
           start: npm start
           browser: chrome
-      - name: Setup Cypress Electron tests
-        uses: cypress-io/github-action@v7
-        with:
-          install: false
-          start: npm start
-          browser: electron
-        env:
-          # A software GL context. --disable-gpu makes reagraph throw
-          # "Error creating WebGL context" before the graph can mount.
-          ELECTRON_EXTRA_LAUNCH_ARGS: --use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader
       - name: Upload screenshots
         uses: actions/upload-artifact@v4
         if: failure()

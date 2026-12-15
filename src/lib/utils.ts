@@ -1,4 +1,5 @@
 import { Modal } from "bootstrap-italia";
+import { entityStore } from "./entity-store";
 
 export const isValidUrl = (url: string): boolean => {
   try {
@@ -120,21 +121,27 @@ export const persistSession = async (screenShot: string) => {
 
   const croppedImage = await cropImage(screenShot, 60, 40);
 
+  const index = sessionStorage.getItem("currentSession") || "";
+  await entityStore.putSession(currentSessionName, index);
+
   const currentSession = JSON.stringify({
     screenShot: croppedImage,
-    graph: sessionStorage.getItem("currentSession") || "",
     date: Math.floor(Date.now() / 1000),
   });
 
   localStorage.setItem(currentSessionName, currentSession);
 };
 
-export const restoreSession = (sessionName: string) => {
+export const restoreSession = async (sessionName: string) => {
   const currentSession = localStorage.getItem(sessionName);
   if (!currentSession) return;
 
+  const saved = JSON.parse(currentSession) as { graph?: string };
+  const stored = await entityStore.getSession(sessionName);
+  const graph = stored || saved.graph || "";
+
   sessionStorage.setItem("currentSessionName", sessionName);
-  sessionStorage.setItem("currentSession", JSON.parse(currentSession)["graph"]);
+  sessionStorage.setItem("currentSession", graph);
 };
 
 export const getSessionsList = () => {
@@ -154,6 +161,7 @@ export const getSessionsList = () => {
 
 export const deleteSession = (sessionName: string) => {
   localStorage.removeItem(sessionName);
+  void entityStore.deleteSession(sessionName);
 };
 
 export const cropImage = (

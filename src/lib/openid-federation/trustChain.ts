@@ -21,6 +21,11 @@ import { Graph, GraphEdge, GraphNode } from "../graph-data/types";
 import { genEdge, updateGraph } from "../graph-data/utils";
 import { setEntityType } from "./utils";
 import { checkViewValidity } from "./utils";
+import {
+  createSerialQueue,
+  withDiscoveryRequest,
+  withDiscoveryTask,
+} from "./requestPool";
 import Ajv from "ajv";
 import schema from "../graph-data/graph.schema.json";
 
@@ -28,13 +33,26 @@ const schemaValidator = new Ajv().compile(schema);
 
 const cors_proxy = import.meta.env.VITE_CORS_PROXY || "";
 
+export const isAbortError = (thrown: unknown): boolean => {
+  if (!thrown || typeof thrown !== "object") return false;
+  const error = thrown as { name?: string; code?: string };
+  return (
+    error.name === "AbortError" ||
+    error.name === "CanceledError" ||
+    error.code === "ERR_CANCELED"
+  );
+};
+
 const getSubordinateStatement = async (
   fetchEndpoint: string,
   sub: string,
   ec: EntityConfiguration,
+  signal?: AbortSignal,
 ): Promise<SubordianteStatement> => {
   const completeFetchEndpoint = `${fetchEndpoint}?sub=${sub}`;
-  const response = await axios.get(cors_proxy + completeFetchEndpoint);
+  const response = await withDiscoveryRequest(() =>
+    axios.get(cors_proxy + completeFetchEndpoint, { signal }),
+  );
   const payload = jose.decodeJwt(response.data) as SubordinateStatementPayload;
   const header = jose.decodeProtectedHeader(response.data) as JWTHeader;
 
@@ -58,11 +76,12 @@ const getSubordinateStatement = async (
 const getEntityConfigurations = async (
   subject: string,
   wellKnownEndpoint: string = ".well-known/openid-federation",
+  signal?: AbortSignal,
 ): Promise<EntityConfiguration> => {
   const subjectWellKnown = subject.endsWith("/") ? subject : subject + "/";
 
-  const { data: jwt } = await axios.get(
-    cors_proxy + subjectWellKnown + wellKnownEndpoint,
+  const { data: jwt } = await withDiscoveryRequest(() =>
+    axios.get(cors_proxy + subjectWellKnown + wellKnownEndpoint, { signal }),
   );
 
   const header = jose.decodeProtectedHeader(jwt) as JWTHeader;
@@ -90,8 +109,13 @@ const getEntityConfigurations = async (
 export const discoverNode = async (
   currenECUrl: string,
   graph: Graph = { nodes: [], edges: [] },
+  signal?: AbortSignal,
 ): Promise<Graph> => {
-  const currentNodeEC = await getEntityConfigurations(currenECUrl);
+  const currentNodeEC = await getEntityConfigurations(
+    currenECUrl,
+    ".well-known/openid-federation",
+    signal,
+  );
   const federationListEndpoint =
     currentNodeEC.payload.metadata?.federation_entity?.federation_list_endpoint;
 
@@ -102,7 +126,9 @@ export const discoverNode = async (
   };
 
   if (federationListEndpoint) {
-    const response = await axios.get(cors_proxy + federationListEndpoint);
+    const response = await withDiscoveryRequest(() =>
+      axios.get(cors_proxy + federationListEndpoint, { signal }),
+    );
     if (!Array.isArray(response.data))
       throw new Error("Invalid subordinate list response");
     currentNode.immDependants = response.data;
@@ -112,6 +138,7 @@ export const discoverNode = async (
     currentNode.trustMarks = await verifyDiscoveredTrustMarks(
       currentNodeEC,
       graph,
+      signal,
     );
   }
 
@@ -136,11 +163,13 @@ export const discoverNode = async (
               federationFetchEndpoint,
               currenECUrl,
               parent.info.ec,
+              signal,
             );
 
             currentNode.ec.subordinates[parent.info.ec.entity] =
               subordinateStatements;
           } catch (e) {
+            if (isAbortError(e)) throw e;
             console.error(e);
           }
         }
@@ -165,11 +194,13 @@ export const discoverNode = async (
               federationFetchEndpoint,
               child.id,
               currentNode.ec,
+              signal,
             );
 
             child.info.ec.subordinates[currentNode.ec.entity] =
               subordinateStatements;
           } catch (e) {
+            if (isAbortError(e)) throw e;
             console.error(e);
           }
         }
@@ -180,23 +211,42 @@ export const discoverNode = async (
   return updateGraph(currentNode, graph);
 };
 
+const mergeDiscovered = (current: Graph, discovered: Graph): Graph => {
+  let nodes = current.nodes;
+  for (const node of discovered.nodes) {
+    if (!nodes.some((existing) => existing.id === node.id)) {
+      nodes = [...nodes, node];
+    }
+  }
+  return { nodes, edges: current.edges };
+};
+
 export const discoverNodes = async (
   entities: string[],
   graph: Graph = { nodes: [], edges: [] },
 ): Promise<{ graph: Graph; failed: { entity: string; error: Error }[] }> => {
-  let newGraph = graph;
   const failed: { entity: string; error: Error }[] = [];
+  let current = graph;
+  const merge = createSerialQueue();
 
-  for (const entity of entities) {
-    try {
-      newGraph = await discoverNode(entity, newGraph);
-    } catch (e) {
-      console.error(e);
-      failed.push({ entity, error: e as Error });
-    }
-  }
+  await Promise.all(
+    entities.map((entity) =>
+      withDiscoveryTask(async () => {
+        const base = current;
+        try {
+          const discovered = await discoverNode(entity, base);
+          await merge(() => {
+            current = mergeDiscovered(current, discovered);
+          });
+        } catch (e) {
+          console.error(e);
+          failed.push({ entity, error: e as Error });
+        }
+      }),
+    ),
+  );
 
-  return { graph: newGraph, failed };
+  return { graph: current, failed };
 };
 
 export const traverseUp = async (
@@ -270,6 +320,7 @@ const issuerKeysFromGraph = (iss: string, graph: Graph) => {
 const verifyDiscoveredTrustMarks = async (
   ec: EntityConfiguration,
   graph: Graph,
+  signal?: AbortSignal,
 ): Promise<TrustMark[]> => {
   const marks = ec.payload.trust_marks || [];
   const verified: TrustMark[] = [];
@@ -285,9 +336,14 @@ const verifyDiscoveredTrustMarks = async (
 
     if (keys.length === 0 && iss) {
       try {
-        const issuer = await getEntityConfigurations(iss);
+        const issuer = await getEntityConfigurations(
+          iss,
+          ".well-known/openid-federation",
+          signal,
+        );
         if (issuer.valid) keys = issuer.payload.jwks?.keys ?? [];
       } catch (error) {
+        if (isAbortError(error)) throw error;
         console.error(error);
       }
     }
