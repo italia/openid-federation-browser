@@ -4,7 +4,7 @@ import { JWTViewer, SchemaStatus } from "./JWTViewer";
 import { InfoView } from "../atoms/InfoView";
 import { GraphNode } from "../lib/graph-data/types";
 import { PaginatedListAtom } from "../atoms/PaginatedList";
-import { EntityItemsRenderer } from "./EntityItemRender";
+import { EntityItemsView, EntityListActions } from "./EntityItemRender";
 import { useCallback, useEffect, useState } from "react";
 import {
   DEFAULT_ENTITY_CONFIGURATION_SCHEMA,
@@ -242,24 +242,26 @@ export const NodeMenuAtom = ({
                 accordinId="hauthority-hints-list"
                 labelId="authority_hints_list"
                 hiddenElement={
-                  <PaginatedListAtom
-                    items={data.info.ec.payload.authority_hints}
-                    itemsPerPage={5}
-                    ItemsRenderer={EntityItemsRenderer({
-                      isInDiscoveryQueue,
-                      addEntities,
-                      addFilteredEntities: () => addAllEntities(),
-                      onNodesRemove,
-                      removeAllEntities: removeAllAuthorityHints,
-                      isFailed,
-                      onSelection,
-                      isDisconnected,
-                      isDiscovered,
-                      onEdgeAdd,
-                    })}
-                    filterFn={immediateFilter}
-                    onItemsFiltered={(f) => onFilteredList(f, false)}
-                  />
+                  <EntityListActions
+                    isInDiscoveryQueue={isInDiscoveryQueue}
+                    addEntities={addEntities}
+                    addFilteredEntities={() => addAllEntities()}
+                    onNodesRemove={onNodesRemove}
+                    removeAllEntities={removeAllAuthorityHints}
+                    isFailed={isFailed}
+                    onSelection={onSelection}
+                    isDisconnected={isDisconnected}
+                    isDiscovered={isDiscovered}
+                    onEdgeAdd={onEdgeAdd}
+                  >
+                    <PaginatedListAtom
+                      items={data.info.ec.payload.authority_hints}
+                      itemsPerPage={5}
+                      ItemsRenderer={EntityItemsView}
+                      filterFn={immediateFilter}
+                      onItemsFiltered={(f) => onFilteredList(f, false)}
+                    />
+                  </EntityListActions>
                 }
               />
             )}
@@ -313,24 +315,26 @@ export const NodeMenuAtom = ({
                       />
                     )}
                   </div>
-                  <PaginatedListAtom
-                    items={immDependants}
-                    itemsPerPage={5}
-                    ItemsRenderer={EntityItemsRenderer({
-                      isInDiscoveryQueue,
-                      addEntities,
-                      addFilteredEntities: () => addAllEntities(true),
-                      onNodesRemove,
-                      removeAllEntities: removeAllSubordinates,
-                      isFailed,
-                      onSelection,
-                      isDisconnected,
-                      isDiscovered,
-                      onEdgeAdd,
-                    })}
-                    filterFn={immediateFilter}
-                    onItemsFiltered={(f) => onFilteredList(f, true)}
-                  />
+                  <EntityListActions
+                    isInDiscoveryQueue={isInDiscoveryQueue}
+                    addEntities={addEntities}
+                    addFilteredEntities={() => addAllEntities(true)}
+                    onNodesRemove={onNodesRemove}
+                    removeAllEntities={removeAllSubordinates}
+                    isFailed={isFailed}
+                    onSelection={onSelection}
+                    isDisconnected={isDisconnected}
+                    isDiscovered={isDiscovered}
+                    onEdgeAdd={onEdgeAdd}
+                  >
+                    <PaginatedListAtom
+                      items={immDependants}
+                      itemsPerPage={5}
+                      ItemsRenderer={EntityItemsView}
+                      filterFn={immediateFilter}
+                      onItemsFiltered={(f) => onFilteredList(f, true)}
+                    />
+                  </EntityListActions>
                 </>
               }
             />

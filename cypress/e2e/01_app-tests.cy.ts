@@ -136,10 +136,19 @@ describe("Openid Federation Browser spec", () => {
       "have.length",
       5,
     );
+    // Click in the same turn as the assertion. A late discovery response used
+    // to replace the row while Cypress was still waiting to click it.
     cy.get('[data-testid="highlight-entities-button"]')
       .first()
-      .should("not.be.disabled")
-      .click({ scrollBehavior: "top" });
+      .should(($btn) => {
+        const button = $btn[0] as HTMLButtonElement;
+        expect(
+          button.isConnected,
+          "highlight button still in the document",
+        ).to.eq(true);
+        expect(button.disabled, "highlight button enabled").to.eq(false);
+        button.click();
+      });
 
     cy.get(".accordion-button", { timeout: 10000 }).should(
       "have.length.gte",
