@@ -1,5 +1,6 @@
 import React, {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useRef,
@@ -33,6 +34,14 @@ import {
 } from "../lib/utils";
 import { loggedFromThrown, ModalErrorHandler } from "../lib/errors";
 import { useErrorLog } from "../lib/errorLog";
+import {
+  claimPendingAddition,
+  CURRENT_SESSION_KEY,
+  DiscoveryTarget,
+  PENDING_ADDITION_KEY,
+  readDiscoveryTarget,
+  TRUST_ANCHOR_URL_KEY,
+} from "../lib/discoveryRequest";
 
 export interface GraphSessionValue {
   canvasRef: React.RefObject<GraphCanvasRef | null>;
@@ -74,7 +83,14 @@ export interface GraphSessionValue {
   openEdgeMenu: (edgeId: string) => void;
   toggleNodeSelection: (nodeId: string) => void;
   clearSelection: () => void;
+  onClearViewport: () => void;
+  clearViewport: () => void;
 }
+
+const discoverInto = (target: DiscoveryTarget, graph: Graph) =>
+  target.searchType === "entity"
+    ? traverseUp(target.url, undefined, graph)
+    : discoverNode(target.url, graph);
 
 const GraphSessionContext = createContext<GraphSessionValue | undefined>(
   undefined,
@@ -94,7 +110,15 @@ export const GraphSessionProvider = ({
 }) => {
   const intl = useIntl();
   const canvasRef = useRef<GraphCanvasRef | null>(null);
-  const [update, setUpdate] = useState(false);
+  const [reloadId, setReloadId] = useState(0);
+  const graphRef = useRef<Graph>({ nodes: [], edges: [] });
+  const readyRef = useRef(false);
+  const chainRef = useRef<Promise<void>>(Promise.resolve());
+  const fitTimer = useRef<number | undefined>(undefined);
+  const updateGraphRef = useRef<(graph: Graph) => void>(() => undefined);
+  const reportRef = useRef<(url: string, error: unknown) => void>(
+    () => undefined,
+  );
   const [nodes, setNodes] = useState<GraphNode[]>([]);
   const [edges, setEdges] = useState<GraphEdge[]>([]);
   const [actives, setActives] = useState<string[]>([]);
@@ -118,12 +142,27 @@ export const GraphSessionProvider = ({
   const { record, recordLines } = useErrorLog();
 
   const updateGraph = ({ nodes: nextNodes, edges: nextEdges }: Graph) => {
+    const next = { nodes: nextNodes, edges: nextEdges };
+    graphRef.current = next;
     setNodes(nextNodes);
     setEdges(nextEdges);
-    sessionStorage.setItem(
-      "currentSession",
-      JSON.stringify({ nodes: nextNodes, edges: nextEdges }),
+    sessionStorage.setItem(CURRENT_SESSION_KEY, JSON.stringify(next));
+  };
+  updateGraphRef.current = updateGraph;
+
+  const runExclusive = useCallback((task: () => Promise<void>) => {
+    const run = chainRef.current.then(task, task);
+    chainRef.current = run.then(
+      () => undefined,
+      () => undefined,
     );
+  }, []);
+
+  const scheduleFit = () => {
+    window.clearTimeout(fitTimer.current);
+    fitTimer.current = window.setTimeout(() => {
+      canvasRef.current?.fitNodesInView();
+    }, 400);
   };
 
   const isFailed = (node: string) => failedNodes.includes(node);
@@ -161,6 +200,7 @@ export const GraphSessionProvider = ({
   };
 
   const onEntityAdd = () => showModal("add-entity-modal");
+  const onClearViewport = () => showModal("clear-viewport-modal");
   const onExport = () => showModal("export-modal");
 
   const onTCCopy = () => {
@@ -192,6 +232,15 @@ export const GraphSessionProvider = ({
     );
     setErrorDetails(details);
     showModal("error-modal");
+  };
+
+  reportRef.current = (url: string, error: unknown) => {
+    const message = error instanceof Error ? error.message : String(error);
+    const thrown = error instanceof Error ? error : new Error(message);
+    onModalError(
+      [`${url} - ${message}`],
+      [loggedFromThrown("discovery", thrown, url)],
+    );
   };
 
   const onEdgeAdd = (nodeA: string, nodeB: string) => {
@@ -270,6 +319,26 @@ export const GraphSessionProvider = ({
     setSelections([]);
   };
 
+  const clearViewport = () => {
+    window.clearTimeout(fitTimer.current);
+    graphRef.current = { nodes: [], edges: [] };
+    setNodes([]);
+    setEdges([]);
+    setActives([]);
+    setSelections([]);
+    setFailedNodes([]);
+    setDiscoveryQueue([]);
+    setToDiscoverList([]);
+    setSidebarVisible(false);
+    setCurrentContextMenu(undefined);
+    setTc(undefined);
+    sessionStorage.removeItem(CURRENT_SESSION_KEY);
+    sessionStorage.removeItem("currentSessionName");
+    sessionStorage.removeItem(TRUST_ANCHOR_URL_KEY);
+    sessionStorage.removeItem(PENDING_ADDITION_KEY);
+    canvasRef.current?.resetControls(true);
+  };
+
   useEffect(() => {
     if (location.pathname !== "/graphView") return;
     const reqQuery = location.search.replace("?", "").split("&");
@@ -285,70 +354,122 @@ export const GraphSessionProvider = ({
   }, [nodes, edges, selections]);
 
   useEffect(() => {
-    const refresh = () => setUpdate(true);
+    const refresh = () => setReloadId((id) => id + 1);
+    const onAdd = () => {
+      runExclusive(async () => {
+        const pending = claimPendingAddition();
+        if (!pending) return;
+        try {
+          const next = await discoverInto(pending, graphRef.current);
+          graphRef.current = next;
+          updateGraphRef.current(next);
+        } catch (error) {
+          reportRef.current(pending.url, error);
+        }
+      });
+    };
     window.addEventListener("trustAnchorUrl", refresh);
     window.addEventListener("currentSession", refresh);
+    window.addEventListener("addToGraph", onAdd);
     return () => {
       window.removeEventListener("trustAnchorUrl", refresh);
       window.removeEventListener("currentSession", refresh);
+      window.removeEventListener("addToGraph", onAdd);
     };
-  }, []);
+  }, [runExclusive]);
 
   useEffect(() => {
-    const view = sessionStorage.getItem("currentSession");
+    let cancelled = false;
+    const refit = readyRef.current;
+    readyRef.current = false;
 
-    if (view) {
-      importView(view)
-        .then(({ graph, errors: importErrors }) => {
-          setUpdate(false);
-          if (importErrors.length > 0) {
-            record(
-              importErrors.map(([entity, error]) =>
-                loggedFromThrown("import", error, entity),
-              ),
-            );
-            if (!isModalShowed("error-modal")) {
-              setErrorModalText(
-                new Error(
-                  intl.formatMessage({ id: "failed_to_load_some_entities" }),
+    runExclusive(async () => {
+      let graph: Graph = { nodes: [], edges: [] };
+      let loaded = false;
+      try {
+        if (cancelled) return;
+
+        const storedView = sessionStorage.getItem(CURRENT_SESSION_KEY);
+        if (storedView) {
+          try {
+            const imported = await importView(storedView);
+            if (cancelled) return;
+            if (imported.errors.length > 0) {
+              record(
+                imported.errors.map(([entity, error]) =>
+                  loggedFromThrown("import", error, entity),
                 ),
               );
-              setErrorDetails(
-                importErrors.map(
-                  ([entity, error]) => `${entity} - ${error.message}`,
-                ),
+              if (!isModalShowed("error-modal")) {
+                setErrorModalText(
+                  new Error(
+                    intl.formatMessage({ id: "failed_to_load_some_entities" }),
+                  ),
+                );
+                setErrorDetails(
+                  imported.errors.map(
+                    ([entity, error]) => `${entity} - ${error.message}`,
+                  ),
+                );
+                showModal("error-modal");
+              }
+            }
+            graph = imported.graph;
+            loaded = true;
+          } catch (error) {
+            if (!cancelled) {
+              onModalError(
+                [intl.formatMessage({ id: "failed_to_load_current_session" })],
+                [loggedFromThrown("import", error)],
               );
-              showModal("error-modal");
+            }
+            return;
+          }
+        } else {
+          const storedTarget = readDiscoveryTarget(
+            sessionStorage.getItem(TRUST_ANCHOR_URL_KEY),
+          );
+          if (storedTarget) {
+            try {
+              graph = await discoverInto(storedTarget, graph);
+              loaded = true;
+            } catch (error) {
+              if (!cancelled) reportRef.current(storedTarget.url, error);
+              return;
             }
           }
-          updateGraph(graph);
-        })
-        .catch((error) =>
-          onModalError(
-            [intl.formatMessage({ id: "failed_to_load_current_session" })],
-            [loggedFromThrown("import", error)],
-          ),
-        );
-      return;
-    }
+        }
 
-    const trustAnchorUrl = sessionStorage.getItem("trustAnchorUrl");
-    if (!trustAnchorUrl) return;
+        if (cancelled) return;
 
-    const { url, searchType } = JSON.parse(trustAnchorUrl);
-    const discoveryGraph =
-      searchType === "entity" ? traverseUp(url) : discoverNode(url);
-    discoveryGraph
-      .then(updateGraph)
-      .catch((e) =>
-        onModalError(
-          [`${url} - ${e.message}`],
-          [loggedFromThrown("discovery", e, url)],
-        ),
-      );
-    setUpdate(false);
+        for (;;) {
+          const pending = claimPendingAddition();
+          if (!pending) break;
+          try {
+            graph = await discoverInto(pending, graph);
+            loaded = true;
+          } catch (error) {
+            if (!cancelled) reportRef.current(pending.url, error);
+          }
+        }
+
+        if (cancelled || !loaded) return;
+        graphRef.current = graph;
+        updateGraphRef.current(graph);
+        if (refit && graph.nodes.length > 0) scheduleFit();
+      } finally {
+        if (!cancelled) readyRef.current = true;
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(fitTimer.current);
+    };
+    // Reload when a stored session or trust anchor is published. The closure
+    // reads the latest storage, intl, and error handler for that reload.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [update]);
+  }, [reloadId, runExclusive]);
 
   useEffect(() => {
     if (discoverQueue.length === 0) return;
@@ -464,6 +585,8 @@ export const GraphSessionProvider = ({
     },
     toggleNodeSelection,
     clearSelection,
+    onClearViewport,
+    clearViewport,
   };
 
   return (

@@ -7,6 +7,7 @@ import style from "../css/ContextMenu.module.css";
 import bodyStyle from "../css/BodyComponent.module.css";
 import { useNavigate } from "react-router-dom";
 import { useSearchParams } from "react-router-dom";
+import { beginDiscovery } from "../lib/discoveryRequest";
 
 export const UrlInput = ({ embedded = false }: { embedded?: boolean }) => {
   const intl = useIntl();
@@ -24,16 +25,7 @@ export const UrlInput = ({ embedded = false }: { embedded?: boolean }) => {
   useEffect(() => {
     if (!doCheck) return;
     if (isValidUrl(inputValue)) {
-      sessionStorage.setItem(
-        "trustAnchorUrl",
-        JSON.stringify({
-          url: inputValue,
-          searchType,
-        }),
-      );
-      sessionStorage.removeItem("currentSession");
-      sessionStorage.removeItem("currentSessionName");
-      window.dispatchEvent(new Event("trustAnchorUrl"));
+      beginDiscovery({ url: inputValue, searchType });
       navigate("/graphView", { replace: true });
 
       handleCollapseVisibility("invalid-input-collapse", false);

@@ -24,3 +24,52 @@
   min-height: 28rem;
   height: 100%;
 }
+
+.stage {
+  position: relative;
+  flex: 1 1 auto;
+  align-self: stretch;
+  width: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.graphSlot {
+  position: relative;
+  z-index: 1;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  min-height: 0;
+}
+
+.pageFlow {
+  flex: 1 1 auto;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.pageCover {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  overflow: auto;
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.viewportControls {
+  z-index: 9;
+  position: absolute;
+  top: 15px;
+  left: calc(15px + var(--controls-shift, 0px));
+  padding: 1px;
+  color: #fff;
+}

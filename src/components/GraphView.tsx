@@ -50,6 +50,14 @@ const GraphViewBody = () => {
         onAccept={session.acceptDiscoverList}
         onDismiss={session.dismissDiscoverList}
       />
+      <WarningModalAtom
+        modalID="clear-viewport-modal"
+        headerID="clear_viewport_title"
+        descriptionID="clear_viewport_message"
+        dismissActionID="modal_cancel"
+        acceptActionID="clear_viewport_confirm"
+        onAccept={session.clearViewport}
+      />
       <InputModalAtom
         modalID="add-entity-modal"
         headerID="save_name_title"
@@ -68,6 +76,8 @@ const GraphViewBody = () => {
             onTCCopy={session.onTCCopy}
             showTCButton={session.tc !== undefined}
             onEntityAdd={session.onEntityAdd}
+            onClearViewport={session.onClearViewport}
+            canClear={session.nodes.length > 0}
           />
           <GraphCanvas
             ref={session.canvasRef as React.Ref<GraphCanvasRef>}

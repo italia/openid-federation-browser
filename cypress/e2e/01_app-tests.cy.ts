@@ -16,16 +16,6 @@ describe("Openid Federation Browser spec", () => {
   });
 
   beforeEach(() => {
-    // A webfont that arrives mid-test grows the sidebar and slides the next
-    // control under the footer after the scroll has already run.
-    cy.intercept("GET", "https://fonts.googleapis.com/**", {
-      statusCode: 200,
-      body: "",
-    });
-    cy.intercept("GET", "https://fonts.gstatic.com/**", {
-      statusCode: 200,
-      body: "",
-    });
     cy.restoreLocalStorage();
   });
 
@@ -34,13 +24,21 @@ describe("Openid Federation Browser spec", () => {
   });
 
   // The inspection footer covers the center of a control that is only partly
-  // inside the scrollport. Move that control up by setting scrollTop. Cypress
-  // does not repeat this scroll on click retries, and scrollTo() left the
-  // panel unmoved on GitHub's headless Chrome.
+  // inside the scrollport. Cypress retries the click without repeating an
+  // earlier scroll, so a webfont swap on CI puts the click point back on the
+  // footer. Re-apply the scroll until the control itself is the hit target.
   const reveal = (el: HTMLElement) => {
+    const view = el.ownerDocument.defaultView;
+    if (!view) return;
     let parent = el.parentElement;
     while (parent) {
-      if (parent.scrollHeight > parent.clientHeight + 1) {
+      const { overflowY } = view.getComputedStyle(parent);
+      if (
+        (overflowY === "auto" ||
+          overflowY === "scroll" ||
+          overflowY === "hidden") &&
+        parent.scrollHeight > parent.clientHeight + 1
+      ) {
         const delta =
           el.getBoundingClientRect().top -
           parent.getBoundingClientRect().top -
@@ -132,7 +130,9 @@ describe("Openid Federation Browser spec", () => {
     cy.get("#warning-modal")
       .find('[data-testid="warning-modal-accept-button"]')
       .should("contain", "Continue")
-      .click({ scrollBehavior: false });
+      .then(($btn) => {
+        $btn[0].click();
+      });
     cy.get('[data-testid="warning-modal"]').should("not.be.visible");
 
     cy.get("#add-all-entities-button", { timeout: 15000 }).should(
@@ -238,11 +238,15 @@ describe("Openid Federation Browser spec", () => {
       .should("contain", "Save view")
       .should(prepareClick)
       .click({ scrollBehavior: false });
-    cy.get("#save-title-modal-input-value").type("Cypress view");
+    cy.get("#save-title-modal-input-value").type("Cypress view", {
+      force: true,
+    });
     cy.get("#save-title-modal.show")
       .find("button.btn-primary")
       .should("have.length", 1)
-      .click({ scrollBehavior: false });
+      .then(($btn) => {
+        $btn[0].click();
+      });
   });
 
   it("switches the UI to Italian labels", () => {

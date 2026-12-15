@@ -2,6 +2,7 @@ import React from "react";
 import { useNavigate } from "react-router-dom";
 import { PaginatedListAtom } from "../atoms/PaginatedList";
 import { getSessionsList, restoreSession } from "../lib/utils";
+import { publishCurrentSession } from "../lib/discoveryRequest";
 import { deleteSession } from "../lib/utils";
 import { useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
@@ -109,6 +110,7 @@ export const RestoreView = () => {
                     <Button
                       action={() => {
                         restoreSession(d.sessionName);
+                        publishCurrentSession();
                         navigate("/graphView", { replace: true });
                       }}
                       text={intl.formatMessage({ id: "restore" })}

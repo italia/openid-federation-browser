@@ -3,6 +3,7 @@ import { useState, ChangeEvent } from "react";
 import { FormattedMessage } from "react-intl";
 import { useNavigate } from "react-router-dom";
 import { IconAtom } from "./Icon";
+import { publishCurrentSession } from "../lib/discoveryRequest";
 
 export const ViewImportAtom = () => {
   const navigate = useNavigate();
@@ -28,6 +29,7 @@ export const ViewImportAtom = () => {
     if (file) {
       sessionStorage.removeItem("currentSessionName");
       sessionStorage.setItem("currentSession", file);
+      publishCurrentSession();
       navigate("/graphView", { replace: true });
     }
   };
