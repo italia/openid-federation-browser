@@ -60,6 +60,7 @@ import {
   claimPendingAddition,
   CURRENT_SESSION_KEY,
   DiscoveryTarget,
+  isSessionImportRef,
   isSessionIndexRef,
   PENDING_ADDITION_KEY,
   readDiscoveryTarget,
@@ -238,10 +239,20 @@ export const GraphSessionProvider = ({
   dialogSuppressedRef.current = dialogSuppressed;
 
   const markSession = () => {
+    let importing = false;
     try {
+      const previous = sessionStorage.getItem(CURRENT_SESSION_KEY);
+      if (previous && previous.length < 64) {
+        try {
+          importing = isSessionImportRef(JSON.parse(previous));
+        } catch {
+          importing = false;
+        }
+      }
       const pointer = sessionPointer();
-      if (sessionStorage.getItem(CURRENT_SESSION_KEY) !== pointer)
+      if (previous !== pointer)
         sessionStorage.setItem(CURRENT_SESSION_KEY, pointer);
+      if (importing) void entityStore.clearPendingImport();
     } catch {
       // The pointer is a few dozen bytes. A quota error leaves IndexedDB as
       // the copy a reload reads once the pointer can be stored.
@@ -818,6 +829,7 @@ export const GraphSessionProvider = ({
 
         const storedView = sessionStorage.getItem(CURRENT_SESSION_KEY);
         if (storedView) {
+          let fromImport = false;
           try {
             const parsed = JSON.parse(storedView) as unknown;
             if (isSessionIndexRef(parsed)) {
@@ -832,7 +844,13 @@ export const GraphSessionProvider = ({
               graph = indexToGraph(parsed);
               loaded = graph.nodes.length > 0;
             } else {
-              const imported = await importView(storedView);
+              fromImport = isSessionImportRef(parsed);
+              const dump = fromImport
+                ? await entityStore.readPendingImport()
+                : storedView;
+              if (cancelled) return;
+              if (!dump) throw new Error("Missing import");
+              const imported = await importView(dump);
               if (cancelled) return;
               if (imported.errors.length > 0) {
                 record(
@@ -864,6 +882,10 @@ export const GraphSessionProvider = ({
             }
           } catch (error) {
             if (!cancelled) {
+              if (fromImport) {
+                sessionStorage.removeItem(CURRENT_SESSION_KEY);
+                void entityStore.clearPendingImport();
+              }
               onModalError(
                 [intl.formatMessage({ id: "failed_to_load_current_session" })],
                 [loggedFromThrown("import", error)],

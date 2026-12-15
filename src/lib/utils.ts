@@ -1,6 +1,10 @@
 import { Modal } from "bootstrap-italia";
 import { entityStore } from "./entity-store";
-import { isSessionIndexRef } from "./discoveryRequest";
+import {
+  CURRENT_SESSION_KEY,
+  isSessionIndexRef,
+  SESSION_IMPORT_REF,
+} from "./discoveryRequest";
 
 export const isValidUrl = (url: string): boolean => {
   try {
@@ -109,6 +113,21 @@ export const downloadJsonFile = (
 
   a.click();
   a.remove();
+};
+
+/** Keep a dump in IndexedDB and leave only a small pointer in sessionStorage. */
+export const stageImportedDump = async (dump: Blob): Promise<void> => {
+  await entityStore.putPendingImport(dump);
+  try {
+    sessionStorage.removeItem("currentSessionName");
+    sessionStorage.setItem(
+      CURRENT_SESSION_KEY,
+      JSON.stringify(SESSION_IMPORT_REF),
+    );
+  } catch (error) {
+    await entityStore.clearPendingImport();
+    throw error;
+  }
 };
 
 export const persistSession = async (screenShot: string) => {

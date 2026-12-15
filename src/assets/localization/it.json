@@ -168,6 +168,8 @@
   "trust_chain_copied": "Trust Chain copiata negli appunti",
   "failed_to_load_some_entities": "Impossibile caricare alcune entità",
   "failed_to_load_current_session": "Impossibile caricare la sessione corrente",
+  "import_storage_quota": "La quota di archiviazione del browser è esaurita, quindi questo dump non può essere memorizzato.",
+  "import_failed": "Impossibile importare il file.",
   "trust_mark_id_placeholder": "Trust Mark ID",
   "entity_type_placeholder": "Tipo entità",
   "subordinate_placeholder": "Subordinate",

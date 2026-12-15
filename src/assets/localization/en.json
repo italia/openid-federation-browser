@@ -168,6 +168,8 @@
   "trust_chain_copied": "Trust Chain copied to clipboard",
   "failed_to_load_some_entities": "Failed to load some entities",
   "failed_to_load_current_session": "Failed to load the current session",
+  "import_storage_quota": "The browser storage quota is full, so this dump cannot be stored.",
+  "import_failed": "The file could not be imported.",
   "trust_mark_id_placeholder": "Trust Mark ID",
   "entity_type_placeholder": "Entity type",
   "subordinate_placeholder": "Subordinate",

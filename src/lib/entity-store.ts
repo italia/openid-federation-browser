@@ -21,6 +21,7 @@ const TOPOLOGY_NODES = "topology-nodes";
 const TOPOLOGY_EDGES = "topology-edges";
 const SNAPSHOT_NODES = "snapshot-nodes";
 const SNAPSHOT_EDGES = "snapshot-edges";
+const PENDING_IMPORT_KEY = "pending-import";
 const TOPOLOGY_CHUNK = 1000;
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -235,6 +236,54 @@ export class EntityStore {
     if (!db || !db.objectStoreNames.contains(SESSIONS)) return undefined;
     return this.request<string | undefined>(
       db.transaction(SESSIONS, "readonly").objectStore(SESSIONS).get(name),
+    );
+  }
+
+  async putPendingImport(dump: Blob): Promise<void> {
+    const db = await this.open();
+    if (!db) throw new Error("Storage unavailable");
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const fail = (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        reject(error ?? new Error("Failed to store the import"));
+      };
+      const tx = db.transaction(SESSIONS, "readwrite");
+      tx.objectStore(SESSIONS).put(dump, PENDING_IMPORT_KEY);
+      tx.oncomplete = () => {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+      tx.onerror = () => fail(tx.error);
+      tx.onabort = () => fail(tx.error);
+    });
+  }
+
+  async readPendingImport(): Promise<string | undefined> {
+    const db = await this.open();
+    if (!db || !db.objectStoreNames.contains(SESSIONS)) return undefined;
+    const stored = await this.request<unknown>(
+      db
+        .transaction(SESSIONS, "readonly")
+        .objectStore(SESSIONS)
+        .get(PENDING_IMPORT_KEY),
+    );
+    if (typeof stored === "string") return stored;
+    if (typeof Blob !== "undefined" && stored instanceof Blob)
+      return stored.text();
+    return undefined;
+  }
+
+  async clearPendingImport(): Promise<void> {
+    const db = await this.open();
+    if (!db || !db.objectStoreNames.contains(SESSIONS)) return;
+    await this.request(
+      db
+        .transaction(SESSIONS, "readwrite")
+        .objectStore(SESSIONS)
+        .delete(PENDING_IMPORT_KEY),
     );
   }
 
