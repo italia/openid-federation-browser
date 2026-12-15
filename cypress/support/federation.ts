@@ -77,7 +77,13 @@ export const createFederation = async (): Promise<FederationFixtures> => {
       exp: now() + 3600,
       jwks: { keys: [leafJwk] },
       authority_hints: [TRUST_ANCHOR],
-      trust_marks: [{ id: "https://trustmark.example", trust_mark: trustMark }],
+      trust_marks: [
+        {
+          id: "https://trustmark.example",
+          trust_mark_type: "https://trustmark.example",
+          trust_mark: trustMark,
+        },
+      ],
       metadata: { openid_provider: { issuer: leaf } },
     };
     entityJwts[leaf] = await new SignJWT(leafPayload)

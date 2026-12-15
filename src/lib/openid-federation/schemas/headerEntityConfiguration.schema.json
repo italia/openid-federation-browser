@@ -3,12 +3,14 @@
   "properties": {
     "alg": {
       "type": "string",
+      "minLength": 1,
       "not": {
         "enum": ["none", "HS512", "HS256", "HS384"]
       }
     },
     "kid": {
-      "type": "string"
+      "type": "string",
+      "minLength": 1
     },
     "typ": {
       "type": "string",

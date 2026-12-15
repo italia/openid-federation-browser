@@ -63,7 +63,6 @@ In the .env file there are some option that can be optionally set:
 # VITE_CORS_DOCS_URL=/
 # VITE_VERSION=1.0.0
 # VITE_SUB_STATEMENT_SCHEMA=
-# VITE_ENTITY_CONFIG_SCHEMA=
 ```
 
 - VITE_CORS_PROXY: sets an url of a service that provide CORS suppression.
@@ -72,7 +71,8 @@ In the .env file there are some option that can be optionally set:
 - VITE_CORS_DOCS_URL: sets the url where read about the CORS documentation.
 - VITE_VERSION: sets the version in the header.
 - VITE_SUB_STATEMENT_SCHEMA: sets the url of the schema for the subordinate statement.
-- VITE_ENTITY_CONFIG_SCHEMA: sets the url of the schema for the entity configuration.
+
+Entity configuration checks use the JSON schemas in `src/lib/openid-federation/schemas/entity-configuration/`. OpenID Federation 1.0 is selected by default. Any other `*.schema.json` file added to that folder appears in the schema selector.
 
 ### Basename
 

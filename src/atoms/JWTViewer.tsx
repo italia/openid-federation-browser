@@ -254,9 +254,9 @@ export const JWTViewer = ({
         />
       )}
       <div className="row" style={{ padding: "8px" }}>
-        <div className="col-4">
+        <div className="col-12">
           <button
-            className="btn btn-primary btn-icon btn-xs py-1 px-1"
+            className="btn btn-primary btn-icon btn-xs py-1 px-2 w-100 text-nowrap justify-content-center"
             title={intl.formatMessage({ id: "copy_raw_jwt" })}
             aria-label={intl.formatMessage({ id: "copy_raw_jwt" })}
             onClick={() => navigator.clipboard.writeText(raw)}

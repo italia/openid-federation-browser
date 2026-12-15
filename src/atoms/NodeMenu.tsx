@@ -7,9 +7,10 @@ import { PaginatedListAtom } from "../atoms/PaginatedList";
 import { EntityItemsRenderer } from "./EntityItemRender";
 import { useCallback, useEffect, useState } from "react";
 import {
+  DEFAULT_ENTITY_CONFIGURATION_SCHEMA,
+  entityConfigurationSchemaOptions,
   validateEntityConfigurationSchema,
   validateHeaderEntityConfiguration,
-  validateLeafEntityConfiguration,
   validateHeaderTrustMark,
   validateTrustMark,
 } from "../lib/openid-federation/schema";
@@ -73,6 +74,14 @@ export const NodeMenuAtom = ({
   );
   const [advancedParams, setAdvancedParams] = useState<boolean>(false);
   const [display, setDisplay] = useState(true);
+  const [schemaId, setSchemaId] = useState(
+    entityConfigurationSchemaOptions.some(
+      (option) => option.id === DEFAULT_ENTITY_CONFIGURATION_SCHEMA,
+    )
+      ? DEFAULT_ENTITY_CONFIGURATION_SCHEMA
+      : (entityConfigurationSchemaOptions[0]?.id ??
+          DEFAULT_ENTITY_CONFIGURATION_SCHEMA),
+  );
 
   const removeEntities = (entityIDs: string[]) => onNodesRemove(entityIDs);
 
@@ -122,19 +131,19 @@ export const NodeMenuAtom = ({
   const immediateFilter = (anchor: string, filterValue: string) =>
     anchor.toLowerCase().includes(filterValue.toLowerCase());
 
-  const isLeaf = (data.info.immDependants?.length ?? 0) === 0;
+  const selectedSchema = entityConfigurationSchemaOptions.find(
+    (option) => option.id === schemaId,
+  );
 
   const validateEC = useCallback(
     async (ec: object): Promise<[boolean, string | undefined]> => {
-      if (isLeaf) {
-        const v2 = await validateLeafEntityConfiguration(ec);
-        return [v2[0] && data.info.ec.valid, v2[1]];
-      } else {
-        const v1 = await validateEntityConfigurationSchema(ec);
-        return [v1[0] && data.info.ec.valid, v1[1]];
-      }
+      const [valid, errors] = await validateEntityConfigurationSchema(
+        ec,
+        schemaId,
+      );
+      return [valid && data.info.ec.valid, errors];
     },
-    [isLeaf, data.info.ec],
+    [schemaId, data.info.ec],
   );
 
   const validateTM = async (
@@ -333,14 +342,33 @@ export const NodeMenuAtom = ({
             labelId="entity_configuration_checks"
             hiddenElement={
               <div className="container py-2">
+                <div className="px-2 pt-2">
+                  <div className="select-wrapper mb-2">
+                    <label htmlFor="entity-configuration-schema">
+                      <FormattedMessage id="entity_configuration_schema" />
+                    </label>
+                    <select
+                      id="entity-configuration-schema"
+                      value={schemaId}
+                      data-testid="entity-configuration-schema-select"
+                      onChange={(event) => setSchemaId(event.target.value)}
+                    >
+                      {entityConfigurationSchemaOptions.map((option) => (
+                        <option key={option.id} value={option.id}>
+                          {option.title}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
                 <SchemaStatus
-                  key={`ec-checks-${data.info.ec.entity}`}
+                  key={`ec-checks-${data.info.ec.entity}-${schemaId}`}
                   id="entity-configuration-checks"
                   decodedPayload={data.info.ec.payload as object}
                   decodedHeader={data.info.ec.header as object}
                   validationFn={validateEC}
                   headerValidationFn={validateHeaderEntityConfiguration}
-                  schemaUrl={`${import.meta.env.VITE_ENTITY_CONFIG_SCHEMA}`}
+                  schemaUrl={selectedSchema?.url}
                   headerSchemaUrl={`${import.meta.env.VITE_ENTITY_HEADER_SCHEMA}`}
                 />
               </div>

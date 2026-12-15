@@ -46,6 +46,7 @@
   "authority_hints_list": "Elenco degli Authority Hint",
   "entity_configuration_data": "Dati della Entity Configuration",
   "entity_configuration_checks": "Verifiche della Entity Configuration",
+  "entity_configuration_schema": "Schema di validazione",
   "subordinate_statement_data": "Dati del Subordinate Statement",
   "select_trust_node_url_label": "Seleziona l'URL di un'entità di federazione OpenID",
   "loading": "Caricamento...",

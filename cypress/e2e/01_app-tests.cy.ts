@@ -150,6 +150,15 @@ describe("Openid Federation Browser spec", () => {
       .should("contain", "Entity Configuration checks")
       .scrollIntoView()
       .click({ scrollBehavior: false });
+    cy.get('[data-testid="entity-configuration-schema-select"]')
+      .should("have.value", "openid-federation-1.0")
+      .find("option")
+      .first()
+      .should("have.text", "OpenID Federation 1.0");
+    cy.get('[data-testid="entity-configuration-schema-select"] option').should(
+      "contain",
+      "OIDC SPID/CIE",
+    );
     cy.get(
       '[data-testid="entity-configuration-checks-schema-validation-table-payload"]',
     )

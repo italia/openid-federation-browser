@@ -49,7 +49,7 @@ We welcome contributions to the OpenID Federation Browser project! Here’s how 
 The project uses JSON schemas to inspect entities. If you want to contribute to the schema definitions, you can find the current schemas here:
 
 - [Schema.ts](https://github.com/italia/openid-federation-browser/blob/db5efe73ca4ae0ae8c8a1189e1c415718c9357d4/src/lib/openid-federation/schema.ts#L4)
-- [Entity Configuration Schema](https://github.com/italia/openid-federation-browser/blob/db5efe73ca4ae0ae8c8a1189e1c415718c9357d4/src/lib/openid-federation/schemas/entityConfiguration.schema.json#L4)
+- [Entity Configuration Schemas](https://github.com/italia/openid-federation-browser/tree/main/src/lib/openid-federation/schemas/entity-configuration)
 - [Subordinate Statement Schema](https://github.com/italia/openid-federation-browser/blob/db5efe73ca4ae0ae8c8a1189e1c415718c9357d4/src/lib/openid-federation/schemas/subordinateStatement.schema.json#L4)
 
 Feel free to propose changes or improvements by opening a Pull Request (PR).
