@@ -3,13 +3,19 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from "react";
-import { LoggedError, LoggedErrorInput, loggedFromDetailLine } from "./errors";
+import { entityStore } from "./entity-store";
+import {
+  LEGACY_ERROR_LOG_KEY,
+  LoggedError,
+  LoggedErrorInput,
+  loggedFromDetailLine,
+  readLegacyErrorLog,
+} from "./errors";
 
-const STORAGE_KEY = "ofb.errorLog";
 const SUPPRESS_KEY = "ofb.suppressErrorDialog";
-const MAX_ERRORS = 100;
 const MAX_DETAIL = 8000;
 const DEDUPE_WINDOW_MS = 750;
 
@@ -19,33 +25,6 @@ const clip = (value: string) =>
 const createId = () =>
   globalThis.crypto?.randomUUID?.() ??
   `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-
-const isLoggedError = (value: unknown): value is LoggedError => {
-  if (!value || typeof value !== "object") return false;
-  const entry = value as LoggedError;
-  return (
-    typeof entry.id === "string" &&
-    typeof entry.at === "number" &&
-    (entry.source === "discovery" ||
-      entry.source === "fetch" ||
-      entry.source === "import") &&
-    typeof entry.message === "string" &&
-    typeof entry.detail === "string" &&
-    (entry.entity === undefined || typeof entry.entity === "string")
-  );
-};
-
-const readLog = (): LoggedError[] => {
-  try {
-    const raw = sessionStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(isLoggedError).slice(0, MAX_ERRORS);
-  } catch {
-    return [];
-  }
-};
 
 const readDialogSuppressed = () => {
   try {
@@ -64,8 +43,18 @@ const writeDialogSuppressed = (value: boolean) => {
   }
 };
 
+const dropLegacyLog = () => {
+  try {
+    sessionStorage.removeItem(LEGACY_ERROR_LOG_KEY);
+  } catch {
+    /* storage unavailable */
+  }
+};
+
 type ErrorLogValue = {
-  errors: LoggedError[];
+  count: number;
+  revision: number;
+  load: () => Promise<LoggedError[]>;
   record: (entries: LoggedErrorInput[]) => void;
   recordLines: (lines: string[] | undefined) => void;
   clear: () => void;
@@ -80,15 +69,47 @@ export const ErrorLogProvider = ({
 }: {
   children: React.ReactNode;
 }) => {
-  const [errors, setErrors] = useState<LoggedError[]>(readLog);
+  const [count, setCount] = useState(0);
+  const [revision, setRevision] = useState(0);
   const [dialogSuppressed, setDialogSuppressedState] =
     useState(readDialogSuppressed);
+  const recent = useRef<LoggedError[]>([]);
 
-  const record = useCallback((entries: LoggedErrorInput[]) => {
-    if (entries.length === 0) return;
-    const at = Date.now();
+  const publish = useCallback((total: number) => {
+    setCount(total);
+    setRevision((current) => current + 1);
+  }, []);
 
-    setErrors((current) => {
+  useEffect(() => {
+    let cancelled = false;
+    const legacy = readLegacyErrorLog();
+    const ready = (
+      legacy.length > 0
+        ? entityStore.appendErrors(legacy).then(() => {
+            dropLegacyLog();
+          })
+        : Promise.resolve()
+    ).then(() => entityStore.countErrors());
+
+    ready
+      .then((total) => {
+        if (!cancelled) publish(total);
+      })
+      .catch(() => {
+        /* keep the last count when the database is unavailable */
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [publish]);
+
+  const load = useCallback(() => entityStore.readErrors(), []);
+
+  const record = useCallback(
+    (entries: LoggedErrorInput[]) => {
+      if (entries.length === 0) return;
+      const at = Date.now();
       const accepted: LoggedError[] = [];
 
       entries.forEach((entry) => {
@@ -100,7 +121,7 @@ export const ErrorLogProvider = ({
           message: entry.message,
           detail: clip(entry.detail || entry.message),
         };
-        const duplicate = [...accepted, ...current].some(
+        const duplicate = [...accepted, ...recent.current].some(
           (existing) =>
             existing.source === candidate.source &&
             existing.entity === candidate.entity &&
@@ -111,10 +132,19 @@ export const ErrorLogProvider = ({
         if (!duplicate) accepted.push(candidate);
       });
 
-      if (accepted.length === 0) return current;
-      return [...accepted, ...current].slice(0, MAX_ERRORS);
-    });
-  }, []);
+      if (accepted.length === 0) return;
+      recent.current = [...accepted, ...recent.current].filter(
+        (existing) => at - existing.at < DEDUPE_WINDOW_MS && at >= existing.at,
+      );
+      void entityStore
+        .appendErrors(accepted)
+        .then(publish)
+        .catch(() => {
+          /* a failed write leaves the stored log unchanged */
+        });
+    },
+    [publish],
+  );
 
   const recordLines = useCallback(
     (lines: string[] | undefined) => {
@@ -124,25 +154,27 @@ export const ErrorLogProvider = ({
     [record],
   );
 
-  const clear = useCallback(() => setErrors([]), []);
+  const clear = useCallback(() => {
+    recent.current = [];
+    void entityStore
+      .clearErrors()
+      .then(() => publish(0))
+      .catch(() => {
+        /* a failed clear leaves the stored log unchanged */
+      });
+  }, [publish]);
 
   const setDialogSuppressed = useCallback((value: boolean) => {
     writeDialogSuppressed(value);
     setDialogSuppressedState(value);
   }, []);
 
-  useEffect(() => {
-    try {
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(errors));
-    } catch {
-      /* storage full or unavailable */
-    }
-  }, [errors]);
-
   return (
     <ErrorLogContext.Provider
       value={{
-        errors,
+        count,
+        revision,
+        load,
         record,
         recordLines,
         clear,

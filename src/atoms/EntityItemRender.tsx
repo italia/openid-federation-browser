@@ -1,6 +1,7 @@
 import React, { useContext } from "react";
 import { useIntl } from "react-intl";
 import { Button } from "./Button";
+import { IconAtom } from "./Icon";
 import { truncateMiddle } from "../lib/utils";
 import style from "../css/ContextMenu.module.css";
 
@@ -15,6 +16,8 @@ export interface EntityItemsRendererProps {
   onSelection: (node: string) => void;
   isDisconnected: (node: string) => boolean;
   onEdgeAdd: (node: string) => void;
+  recursiveFetch?: boolean;
+  onRecursiveFetchChange?: (enabled: boolean) => void;
 }
 
 const EntityListActionsContext =
@@ -51,6 +54,8 @@ export const EntityItemsView = ({ items }: { items: string[] }) => {
     onSelection,
     isDisconnected,
     onEdgeAdd,
+    recursiveFetch,
+    onRecursiveFetchChange,
   } = actions;
 
   const getButtonColor = (dep: string) => {
@@ -186,6 +191,37 @@ export const EntityItemsView = ({ items }: { items: string[] }) => {
             />
           </div>
         </div>
+        {onRecursiveFetchChange && (
+          <div className={`row mt-2 ${style.contextAccordinText}`}>
+            <div className="col-12">
+              <input
+                className="form-check-input"
+                type="checkbox"
+                id="recursive-fetch-toggle"
+                checked={recursiveFetch ?? false}
+                onChange={(event) =>
+                  onRecursiveFetchChange(event.target.checked)
+                }
+              />
+              <label
+                className="form-check-label"
+                htmlFor="recursive-fetch-toggle"
+                style={{ padding: "0 0.75rem" }}
+              >
+                {intl.formatMessage({ id: "enable_recursive_fetch" })}
+              </label>
+              <button
+                type="button"
+                className="btn btn-icon btn-xs py-0 px-1"
+                title={intl.formatMessage({ id: "recursive_fetch_help" })}
+                aria-label={intl.formatMessage({ id: "recursive_fetch_help" })}
+                data-testid="recursive-fetch-help"
+              >
+                <IconAtom iconID="#it-help-circle" className="icon-xs" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </>
   );

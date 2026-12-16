@@ -7,10 +7,15 @@ import React, {
 } from "react";
 import Graph from "graphology";
 import Sigma from "sigma";
-import { separatePoints, shrinkPoints } from "../../lib/graph-view/arrange";
+import {
+  layoutView,
+  separatePoints,
+  shrinkPoints,
+} from "../../lib/graph-view/arrange";
 import { MAX_PIXEL_RATIO } from "../../lib/graph-view/budget";
 import {
   GraphViewportHandle,
+  LayoutKind,
   ViewEdge,
   ViewNode,
 } from "../../lib/graph-view/types";
@@ -109,6 +114,10 @@ export const SigmaStage = forwardRef<
   const [lost, setLost] = useState(false);
   const selectionsRef = useRef(selections);
   selectionsRef.current = selections;
+  const nodesRef = useRef(nodes);
+  const edgesRef = useRef(edges);
+  nodesRef.current = nodes;
+  edgesRef.current = edges;
   const handlers = useRef({
     onNodeClick,
     onNodeDoubleClick,
@@ -124,6 +133,49 @@ export const SigmaStage = forwardRef<
     onNodeContextMenu,
     onEdgeContextMenu,
     onLassoEnd,
+  };
+
+  const fitView = () => {
+    const renderer = sigmaRef.current;
+    const graph = graphRef.current;
+    if (!renderer || !graph || graph.order === 0) return;
+    const { width, height } = renderer.getDimensions();
+    if (width < 2 || height < 2) return;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let maxRadius = 1;
+    graph.forEachNode((id) => {
+      const attrs = graph.getNodeAttributes(id) as {
+        x: number;
+        y: number;
+        size?: number;
+      };
+      const at = renderer.graphToFramedGraph(attrs);
+      if (at.x < minX) minX = at.x;
+      if (at.x > maxX) maxX = at.x;
+      if (at.y < minY) minY = at.y;
+      if (at.y > maxY) maxY = at.y;
+      const radius = renderer.scaleSize(Number(attrs.size) || 8);
+      if (radius > maxRadius) maxRadius = radius;
+    });
+    const span = Math.max(maxX - minX, maxY - minY);
+    const ratioNow = renderer.getCamera().ratio || 1;
+    // Node radius follows 1/sqrt(camera ratio). Solve for the ratio that
+    // draws the largest disc at about a third of the shorter side, so a
+    // lone entity shows its edge with white space around it.
+    const targetDiameter = Math.min(width, height) * 0.3;
+    const discRatio = ratioNow * Math.pow((2 * maxRadius) / targetDiameter, 2);
+    const spreadRatio = span > 1e-4 ? span * 1.35 : 0;
+    const ratio = Math.min(Math.max(spreadRatio, discRatio, 0.05), 80);
+    if (!Number.isFinite(ratio)) return;
+    void renderer.getCamera().animate({
+      x: (minX + maxX) / 2,
+      y: (minY + maxY) / 2,
+      ratio,
+      angle: 0,
+    });
   };
 
   useImperativeHandle(ref, () => ({
@@ -178,48 +230,42 @@ export const SigmaStage = forwardRef<
       }
       renderer.refresh();
     },
-    center() {
+    arrangeLayout(kind: LayoutKind, gapPx: number) {
       const renderer = sigmaRef.current;
       const graph = graphRef.current;
       if (!renderer || !graph || graph.order === 0) return;
+      const laid = layoutView(nodesRef.current, edgesRef.current, kind, gapPx);
+      if (laid.length === 0) return;
       const { width, height } = renderer.getDimensions();
-      if (width < 2 || height < 2) return;
       let minX = Infinity;
       let maxX = -Infinity;
       let minY = Infinity;
       let maxY = -Infinity;
-      let maxRadius = 1;
-      graph.forEachNode((id) => {
-        const attrs = graph.getNodeAttributes(id) as {
-          x: number;
-          y: number;
-          size?: number;
-        };
-        const at = renderer.graphToFramedGraph(attrs);
-        if (at.x < minX) minX = at.x;
-        if (at.x > maxX) maxX = at.x;
-        if (at.y < minY) minY = at.y;
-        if (at.y > maxY) maxY = at.y;
-        const radius = renderer.scaleSize(Number(attrs.size) || 8);
-        if (radius > maxRadius) maxRadius = radius;
-      });
-      const span = Math.max(maxX - minX, maxY - minY);
-      const ratioNow = renderer.getCamera().ratio || 1;
-      // Node radius follows 1/sqrt(camera ratio). Solve for the ratio that
-      // draws the largest disc at about a third of the shorter side, so a
-      // lone entity shows its edge with white space around it.
-      const targetDiameter = Math.min(width, height) * 0.3;
-      const discRatio =
-        ratioNow * Math.pow((2 * maxRadius) / targetDiameter, 2);
-      const spreadRatio = span > 1e-4 ? span * 1.35 : 0;
-      const ratio = Math.min(Math.max(spreadRatio, discRatio, 0.05), 80);
-      if (!Number.isFinite(ratio)) return;
-      void renderer.getCamera().animate({
-        x: (minX + maxX) / 2,
-        y: (minY + maxY) / 2,
-        ratio,
-        angle: 0,
-      });
+      for (const point of laid) {
+        if (point.x < minX) minX = point.x;
+        if (point.x > maxX) maxX = point.x;
+        if (point.y < minY) minY = point.y;
+        if (point.y > maxY) maxY = point.y;
+      }
+      const cx = (minX + maxX) / 2;
+      const cy = (minY + maxY) / 2;
+      for (const point of laid) {
+        if (!graph.hasNode(point.id)) continue;
+        const next = renderer.viewportToGraph({
+          x: point.x - cx + width / 2,
+          y: point.y - cy + height / 2,
+        });
+        graph.setNodeAttribute(point.id, "x", next.x);
+        graph.setNodeAttribute(point.id, "y", next.y);
+        positions.current.set(point.id, next);
+      }
+      renderer.setCustomBBox(null);
+      pendingLock.current = true;
+      renderer.refresh();
+      fitView();
+    },
+    center() {
+      fitView();
     },
     exportImage() {
       const canvas = host.current?.querySelector("canvas");

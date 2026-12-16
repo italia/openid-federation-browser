@@ -5,7 +5,7 @@ import { InfoView } from "../atoms/InfoView";
 import { GraphNode } from "../lib/graph-data/types";
 import { PaginatedListAtom } from "../atoms/PaginatedList";
 import { EntityItemsView, EntityListActions } from "./EntityItemRender";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   DEFAULT_ENTITY_CONFIGURATION_SCHEMA,
   entityConfigurationSchemaOptions,
@@ -30,7 +30,7 @@ import { revealFilter } from "../lib/graph-view/project";
 
 export interface NodeMenuProps {
   data: GraphNode;
-  onNodesAdd: (nodes: string[]) => void;
+  onNodesAdd: (nodes: string[], descend?: boolean) => void;
   onNodesRemove: (nodes: string[]) => void;
   onEdgeAdd: (node: string) => void;
   isInDiscoveryQueue: (dep: string) => boolean;
@@ -76,6 +76,8 @@ export const NodeMenuAtom = ({
     data.info.immDependants || [],
   );
   const [advancedParams, setAdvancedParams] = useState<boolean>(false);
+  const [recursiveFetch, setRecursiveFetch] = useState(false);
+  const descendRef = useRef(false);
   const [display, setDisplay] = useState(true);
   const [schemaId, setSchemaId] = useState(
     entityConfigurationSchemaOptions.some(
@@ -89,19 +91,17 @@ export const NodeMenuAtom = ({
   const removeEntities = (entityIDs: string[]) => onNodesRemove(entityIDs);
 
   const addAllEntities = (dependants: boolean = false) => {
-    if (dependants) {
-      setToDiscoverList(depFilteredItems);
-    } else {
-      setToDiscoverList(autFilteredItems);
-    }
+    descendRef.current = dependants && recursiveFetch;
+    setToDiscoverList([...(dependants ? depFilteredItems : autFilteredItems)]);
   };
 
-  const addEntities = (entityID: string | string[]) => {
+  const addEntities = (entityID: string | string[], descend = false) => {
     const list = Array.isArray(entityID) ? entityID : [entityID];
     const fiteredToDiscovery = list.filter(
-      (node) => !isFailed(node) && !isInDiscoveryQueue(node),
+      (node) => !isFailed(node) && (descend || !isInDiscoveryQueue(node)),
     );
-    setToDiscoverList(fiteredToDiscovery);
+    descendRef.current = descend;
+    setToDiscoverList([...fiteredToDiscovery]);
   };
 
   const removeAllEntities =
@@ -160,8 +160,14 @@ export const NodeMenuAtom = ({
   useEffect(() => {
     if (toDiscoverList.length === 0) return;
 
+    const descend = descendRef.current;
     onNodesAdd(
-      toDiscoverList.filter((node) => !isDiscovered(node) && !isFailed(node)),
+      toDiscoverList.filter((node) => {
+        if (isFailed(node)) return false;
+        if (descend) return true;
+        return !isDiscovered(node);
+      }),
+      descend,
     );
     return;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -190,6 +196,8 @@ export const NodeMenuAtom = ({
     setToDiscoverList([]);
     setFilterDiscovered(false);
     setAdvancedParams(false);
+    setRecursiveFetch(false);
+    descendRef.current = false;
     setFederationListEndpoint(
       data.info.ec.payload.metadata?.federation_entity
         ?.federation_list_endpoint,
@@ -323,8 +331,10 @@ export const NodeMenuAtom = ({
                   </div>
                   <EntityListActions
                     isInDiscoveryQueue={isInDiscoveryQueue}
-                    addEntities={addEntities}
+                    addEntities={(ids) => addEntities(ids, recursiveFetch)}
                     addFilteredEntities={() => addAllEntities(true)}
+                    recursiveFetch={recursiveFetch}
+                    onRecursiveFetchChange={setRecursiveFetch}
                     onNodesRemove={onNodesRemove}
                     removeAllEntities={removeAllSubordinates}
                     isFailed={isFailed}

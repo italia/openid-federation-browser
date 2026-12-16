@@ -28,6 +28,7 @@ const sameDatabase = (
     left.snapshotNodes === right.snapshotNodes &&
     left.snapshotEdges === right.snapshotEdges &&
     left.sessions === right.sessions &&
+    left.errors === right.errors &&
     left.bytes === right.bytes &&
     left.quota === right.quota
   );

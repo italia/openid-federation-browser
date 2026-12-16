@@ -33,6 +33,7 @@ export const Footer = () => {
     dbEdges: database?.edges ?? 0,
     dbSnapshots: database ? database.snapshotNodes + database.snapshotEdges : 0,
     dbSessions: database?.sessions ?? 0,
+    dbErrors: database?.errors ?? 0,
     dbMemory: formatByteSize(database?.bytes ?? 0, formatNumber),
     dbQuota: formatByteSize(database?.quota ?? 0, formatNumber),
     quota: database && database.quota > 0 ? "known" : "none",

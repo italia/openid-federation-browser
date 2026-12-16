@@ -24,7 +24,7 @@ const NAV_ITEMS = [
 export const NavBarAtom = () => {
   const intl = useIntl();
   const location = useLocation();
-  const { errors } = useErrorLog();
+  const { count: errorCount } = useErrorLog();
   const [hasGraphInitialized, setHasGraphInitialized] = useState(
     () =>
       sessionStorage.getItem("currentSession") !== null ||
@@ -45,9 +45,7 @@ export const NavBarAtom = () => {
   const showCurrentView =
     hasGraphInitialized || location.pathname === "/graphView";
   const showErrorConsole =
-    showCurrentView ||
-    location.pathname === "/errorConsole" ||
-    errors.length > 0;
+    showCurrentView || location.pathname === "/errorConsole" || errorCount > 0;
 
   return (
     <div className="it-header-navbar-wrapper app-header-navbar">
@@ -103,10 +101,10 @@ export const NavBarAtom = () => {
                             : undefined
                         }
                         aria-label={
-                          errors.length > 0
+                          errorCount > 0
                             ? intl.formatMessage(
                                 { id: "error_console_link_label" },
-                                { count: errors.length },
+                                { count: errorCount },
                               )
                             : undefined
                         }
@@ -114,12 +112,12 @@ export const NavBarAtom = () => {
                       >
                         <span>
                           <FormattedMessage id="error_console_label" />
-                          {errors.length > 0 && (
+                          {errorCount > 0 && (
                             <span
                               className="badge rounded-pill bg-danger ms-2"
                               data-testid="error-console-count"
                             >
-                              {errors.length}
+                              {errorCount}
                             </span>
                           )}
                         </span>

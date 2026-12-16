@@ -138,6 +138,7 @@ const GraphViewBody = () => {
             onGapChange={session.setGapPx}
             onArrange={session.arrangeNodes}
             onShrink={session.shrinkNodes}
+            onLayout={session.layoutNodes}
             onCenter={session.centerView}
             engine={session.engine}
             onEngineChange={session.setEngine}

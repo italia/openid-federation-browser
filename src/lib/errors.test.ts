@@ -1,9 +1,11 @@
 import axios from "axios";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   describeError,
   isStorageQuotaError,
+  LEGACY_ERROR_LOG_KEY,
   loggedFromDetailLine,
+  readLegacyErrorLog,
 } from "./errors";
 
 describe("describeError", () => {
@@ -66,5 +68,36 @@ describe("describeError", () => {
       entity: "https://rp.example",
       message: "Network Error",
     });
+  });
+});
+
+describe("readLegacyErrorLog", () => {
+  afterEach(() => {
+    Reflect.deleteProperty(globalThis, "sessionStorage");
+  });
+
+  it("returns an empty list when session storage is missing", () => {
+    expect(readLegacyErrorLog()).toEqual([]);
+  });
+
+  it("reads stored errors and drops malformed rows", () => {
+    const memory = new Map<string, string>();
+    Object.defineProperty(globalThis, "sessionStorage", {
+      configurable: true,
+      value: {
+        getItem: (key: string) => memory.get(key) ?? null,
+      },
+    });
+    const valid = {
+      id: "1",
+      at: 10,
+      source: "fetch",
+      entity: "https://rp.example",
+      message: "no",
+      detail: "no",
+    };
+    memory.set(LEGACY_ERROR_LOG_KEY, JSON.stringify([valid, { id: "bad" }]));
+
+    expect(readLegacyErrorLog()).toEqual([valid]);
   });
 });

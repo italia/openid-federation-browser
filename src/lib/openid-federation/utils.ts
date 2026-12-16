@@ -59,3 +59,12 @@ export const setEntityType = (info: NodeInfo): void => {
 
   info.type = EntityType.Anchor;
 };
+
+/** Subordinates to load on the next recursive wave. Only federation intermediates descend. */
+export const intermediateSubordinates = (
+  info: NodeInfo | undefined,
+): string[] => {
+  if (!info || info.type !== EntityType.Intermediate) return [];
+  if (!info.immDependants || info.immDependants.length === 0) return [];
+  return info.immDependants;
+};

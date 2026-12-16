@@ -81,6 +81,8 @@ describe("Openid Federation Browser spec", () => {
     );
     cy.get('[data-testid="space-nodes-button"]').should("exist");
     cy.get('[data-testid="shrink-nodes-button"]').should("exist");
+    cy.get('[data-testid="layout-kind-select"]').should("exist");
+    cy.get('[data-testid="layout-apply-button"]').should("exist");
     cy.get('[data-testid="center-view-button"]').should("exist");
 
     installFederationIntercept(fixtures);

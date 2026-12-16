@@ -18,6 +18,39 @@ export interface LoggedError {
   detail: string;
 }
 
+/** How many error-console records the database keeps. */
+export const MAX_LOGGED_ERRORS = 12_000;
+
+/** Previous sessionStorage key, read once and moved into IndexedDB. */
+export const LEGACY_ERROR_LOG_KEY = "ofb.errorLog";
+
+export const isLoggedError = (value: unknown): value is LoggedError => {
+  if (!value || typeof value !== "object") return false;
+  const entry = value as LoggedError;
+  return (
+    typeof entry.id === "string" &&
+    typeof entry.at === "number" &&
+    (entry.source === "discovery" ||
+      entry.source === "fetch" ||
+      entry.source === "import") &&
+    typeof entry.message === "string" &&
+    typeof entry.detail === "string" &&
+    (entry.entity === undefined || typeof entry.entity === "string")
+  );
+};
+
+export const readLegacyErrorLog = (): LoggedError[] => {
+  try {
+    const raw = sessionStorage.getItem(LEGACY_ERROR_LOG_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(isLoggedError).slice(0, MAX_LOGGED_ERRORS);
+  } catch {
+    return [];
+  }
+};
+
 export type ModalErrorHandler = (
   details?: string[],
   logged?: LoggedErrorInput[],

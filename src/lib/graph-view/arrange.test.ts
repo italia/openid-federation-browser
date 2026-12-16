@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { separatePoints, shrinkPoints } from "./arrange";
+import { layoutPoints, separatePoints, shrinkPoints } from "./arrange";
 
 describe("separatePoints", () => {
   it("keeps a pixel gap between overlapping points", () => {
@@ -41,5 +41,63 @@ describe("shrinkPoints", () => {
         Math.hypot(right.x - left.x, right.y - left.y),
       ).toBeGreaterThanOrEqual(8 + 8 + 24 - 0.5);
     }
+  });
+});
+
+const at = (points: { id: string; x: number; y: number }[], id: string) => {
+  const point = points.find((item) => item.id === id);
+  if (!point) throw new Error(`missing ${id}`);
+  return point;
+};
+
+describe("layoutPoints", () => {
+  const nodes = [
+    { id: "ta", r: 8 },
+    { id: "mid", r: 8 },
+    { id: "leaf", r: 8 },
+    { id: "sib", r: 8 },
+  ];
+  const edges = [
+    { source: "ta", target: "mid" },
+    { source: "ta", target: "sib" },
+    { source: "mid", target: "leaf" },
+  ];
+
+  it("rings a trust anchor and keeps the next level outside it", () => {
+    const placed = layoutPoints(nodes, edges, "star", 24);
+    const ta = at(placed, "ta");
+    const mid = at(placed, "mid");
+    const leaf = at(placed, "leaf");
+    const sib = at(placed, "sib");
+    expect(Math.hypot(sib.x - mid.x, sib.y - mid.y)).toBeGreaterThanOrEqual(
+      8 + 8 + 24 - 0.5,
+    );
+    const midSpan = Math.hypot(mid.x - ta.x, mid.y - ta.y);
+    const leafSpan = Math.hypot(leaf.x - ta.x, leaf.y - ta.y);
+    expect(leafSpan).toBeGreaterThan(midSpan);
+    const outward =
+      (mid.x - ta.x) * (leaf.x - mid.x) + (mid.y - ta.y) * (leaf.y - mid.y);
+    expect(outward).toBeGreaterThan(0);
+  });
+
+  it("puts the trust anchor above its subordinates", () => {
+    const placed = layoutPoints(nodes, edges, "tree-down", 24);
+    const ta = at(placed, "ta");
+    const mid = at(placed, "mid");
+    const sib = at(placed, "sib");
+    expect(ta.y).toBeLessThan(mid.y);
+    expect(ta.y).toBeLessThan(sib.y);
+    expect(Math.hypot(sib.x - mid.x, sib.y - mid.y)).toBeGreaterThanOrEqual(
+      8 + 8 + 24 - 0.5,
+    );
+  });
+
+  it("puts the trust anchor below its subordinates", () => {
+    const placed = layoutPoints(nodes, edges, "tree-up", 24);
+    const ta = at(placed, "ta");
+    const mid = at(placed, "mid");
+    const sib = at(placed, "sib");
+    expect(ta.y).toBeGreaterThan(mid.y);
+    expect(ta.y).toBeGreaterThan(sib.y);
   });
 });

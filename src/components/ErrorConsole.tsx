@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { ErrorSource, LoggedError } from "../lib/errors";
 import { useErrorLog } from "../lib/errorLog";
@@ -22,20 +22,56 @@ const matchesQuery = (error: LoggedError, query: string) => {
 const headline = (error: LoggedError) =>
   error.entity ? `${error.entity} — ${error.message}` : error.message;
 
+const PAGE_SIZE = 100;
+
 export const ErrorConsole = () => {
   const intl = useIntl();
-  const { errors, clear, dialogSuppressed, setDialogSuppressed } =
-    useErrorLog();
+  const {
+    count,
+    revision,
+    load,
+    clear,
+    dialogSuppressed,
+    setDialogSuppressed,
+  } = useErrorLog();
   const { unlocked: memoryUnlocked, setUnlocked: setMemoryUnlocked } =
     useMemoryUnlock();
+  const [errors, setErrors] = useState<LoggedError[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [query, setQuery] = useState("");
+  const [page, setPage] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void load()
+        .then((list) => {
+          if (cancelled) return;
+          setErrors(list);
+          setLoaded(true);
+        })
+        .catch(() => {
+          if (!cancelled) setLoaded(true);
+        });
+    }, 150);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [load, revision]);
   const normalizedQuery = query.trim().toLowerCase();
   const visible = normalizedQuery
     ? errors.filter((error) => matchesQuery(error, normalizedQuery))
     : errors;
+  const pageCount = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const safePage = Math.min(page, pageCount - 1);
+  const pageItems = visible.slice(
+    safePage * PAGE_SIZE,
+    safePage * PAGE_SIZE + PAGE_SIZE,
+  );
 
   const counts: Record<ErrorSource | "total", number> = {
-    total: errors.length,
+    total: count,
     discovery: errors.filter((error) => error.source === "discovery").length,
     fetch: errors.filter((error) => error.source === "fetch").length,
     import: errors.filter((error) => error.source === "import").length,
@@ -107,7 +143,7 @@ export const ErrorConsole = () => {
             type="button"
             className="btn btn-outline-danger btn-sm"
             onClick={clear}
-            disabled={errors.length === 0}
+            disabled={count === 0}
             data-testid="error-console-clear"
           >
             <FormattedMessage id="error_console_clear" />
@@ -139,13 +175,16 @@ export const ErrorConsole = () => {
             type="search"
             value={query}
             placeholder={intl.formatMessage({ id: "error_console_filter" })}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setPage(0);
+            }}
             data-testid="error-console-filter"
           />
         </div>
       )}
 
-      {visible.length === 0 ? (
+      {!loaded ? null : visible.length === 0 ? (
         <div className="alert alert-success mb-0" role="status">
           <FormattedMessage
             id={
@@ -156,58 +195,91 @@ export const ErrorConsole = () => {
           />
         </div>
       ) : (
-        <ul className={styles.list}>
-          {visible.map((error) => {
-            const hasDetail =
-              error.detail.trim() !== "" && error.detail !== error.message;
-            return (
-              <li key={error.id}>
-                <details
-                  className={styles.entry}
-                  data-testid="error-console-entry"
-                >
-                  <summary className={styles.summary} title={headline(error)}>
-                    <span className="badge bg-danger">
-                      <FormattedMessage id={sourceLabelId(error.source)} />
-                    </span>
-                    <span
-                      className={styles.summaryText}
-                      data-testid="error-console-message"
-                    >
-                      {headline(error)}
-                    </span>
-                    <time
-                      className={styles.meta}
-                      dateTime={new Date(error.at).toISOString()}
-                    >
-                      {new Date(error.at).toLocaleString(intl.locale)}
-                    </time>
-                  </summary>
-                  <div className={styles.body}>
-                    {error.entity && (
-                      <p className={styles.entityLine}>
-                        <span className="fw-semibold">
-                          <FormattedMessage id="error_console_entity" />
-                          {": "}
-                        </span>
-                        <span className={styles.entity}>{error.entity}</span>
-                      </p>
-                    )}
-                    <p className="mb-0 text-break">{error.message}</p>
-                    {hasDetail && (
-                      <>
-                        <p className={styles.detailLabel}>
-                          <FormattedMessage id="error_details" />
+        <>
+          <ul className={styles.list}>
+            {pageItems.map((error) => {
+              const hasDetail =
+                error.detail.trim() !== "" && error.detail !== error.message;
+              return (
+                <li key={error.id}>
+                  <details
+                    className={styles.entry}
+                    data-testid="error-console-entry"
+                  >
+                    <summary className={styles.summary} title={headline(error)}>
+                      <span className="badge bg-danger">
+                        <FormattedMessage id={sourceLabelId(error.source)} />
+                      </span>
+                      <span
+                        className={styles.summaryText}
+                        data-testid="error-console-message"
+                      >
+                        {headline(error)}
+                      </span>
+                      <time
+                        className={styles.meta}
+                        dateTime={new Date(error.at).toISOString()}
+                      >
+                        {new Date(error.at).toLocaleString(intl.locale)}
+                      </time>
+                    </summary>
+                    <div className={styles.body}>
+                      {error.entity && (
+                        <p className={styles.entityLine}>
+                          <span className="fw-semibold">
+                            <FormattedMessage id="error_console_entity" />
+                            {": "}
+                          </span>
+                          <span className={styles.entity}>{error.entity}</span>
                         </p>
-                        <pre className={styles.detail}>{error.detail}</pre>
-                      </>
-                    )}
-                  </div>
-                </details>
-              </li>
-            );
-          })}
-        </ul>
+                      )}
+                      <p className="mb-0 text-break">{error.message}</p>
+                      {hasDetail && (
+                        <>
+                          <p className={styles.detailLabel}>
+                            <FormattedMessage id="error_details" />
+                          </p>
+                          <pre className={styles.detail}>{error.detail}</pre>
+                        </>
+                      )}
+                    </div>
+                  </details>
+                </li>
+              );
+            })}
+          </ul>
+          {pageCount > 1 && (
+            <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-3">
+              <button
+                type="button"
+                className="btn btn-outline-secondary btn-sm"
+                onClick={() => setPage(safePage - 1)}
+                disabled={safePage === 0}
+                data-testid="error-console-previous"
+              >
+                <FormattedMessage id="error_console_previous" />
+              </button>
+              <p
+                className={`${styles.meta} mb-0`}
+                data-testid="error-console-page"
+              >
+                <FormattedMessage
+                  id="error_console_page"
+                  values={{ page: safePage + 1, pages: pageCount }}
+                />
+              </p>
+              <button
+                type="button"
+                className="btn btn-outline-secondary btn-sm"
+                onClick={() => setPage(safePage + 1)}
+                disabled={safePage >= pageCount - 1}
+                data-testid="error-console-next"
+              >
+                <FormattedMessage id="error_console_next" />
+              </button>
+            </div>
+          )}
+        </>
       )}
     </section>
   );

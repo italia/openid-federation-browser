@@ -93,3 +93,18 @@
   margin-top: 0.5rem;
   text-align: left;
 }
+
+.layoutField {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+  margin-top: 0.5rem;
+  width: 100%;
+}
+
+.layoutSelect {
+  flex: 1 1 8rem;
+  min-width: 0;
+  text-align: left;
+}

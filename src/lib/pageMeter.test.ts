@@ -23,6 +23,7 @@ const database = (entities: number, bytes = 0): DatabaseAccount => ({
   snapshotNodes: 0,
   snapshotEdges: 0,
   sessions: 0,
+  errors: 0,
   bytes,
   quota: 0,
 });

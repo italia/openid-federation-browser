@@ -30,9 +30,12 @@ export interface ViewEdge {
   fill?: string;
 }
 
+export type LayoutKind = "star" | "tree-down" | "tree-up";
+
 export interface GraphViewportHandle {
   arrange: (gapPx: number) => void;
   shrink: (gapPx: number) => void;
+  arrangeLayout: (kind: LayoutKind, gapPx: number) => void;
   center: () => void;
   exportImage: () => string | undefined;
   reset: () => void;

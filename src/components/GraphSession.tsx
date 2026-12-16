@@ -42,6 +42,7 @@ import {
   showModal,
 } from "../lib/utils";
 import { loggedFromThrown, ModalErrorHandler } from "../lib/errors";
+import { intermediateSubordinates } from "../lib/openid-federation/utils";
 import { useErrorLog } from "../lib/errorLog";
 import { entityStore } from "../lib/entity-store";
 import {
@@ -59,6 +60,7 @@ import { refreshPageMeter, setLoadedEntities } from "../lib/pageMeter";
 import {
   DEFAULT_VIEW_ENGINE,
   GraphViewportHandle,
+  LayoutKind,
   ViewEngineId,
 } from "../lib/graph-view/types";
 import { LiveGraph, PUBLISH_MS } from "../lib/graph-view/liveGraph";
@@ -83,6 +85,7 @@ export interface GraphSessionValue {
   setGapPx: (gap: number) => void;
   arrangeNodes: () => void;
   shrinkNodes: () => void;
+  layoutNodes: (kind: LayoutKind) => void;
   centerView: () => void;
   engine: ViewEngineId;
   setEngine: (engine: ViewEngineId) => void;
@@ -115,7 +118,7 @@ export interface GraphSessionValue {
   onModalError: ModalErrorHandler;
   onEdgeAdd: (nodeA: string, nodeB: string) => void;
   onEdgeRemove: (id: string) => void;
-  onNodesAdd: (nodes: string[]) => void;
+  onNodesAdd: (nodes: string[], descend?: boolean) => void;
   onSelection: (node: string) => void;
   isFailed: (node: string) => boolean;
   isDiscovered: (node: string) => boolean;
@@ -222,6 +225,9 @@ export const GraphSessionProvider = ({
   const queueRef = useRef<string[]>([]);
   const inFlightRef = useRef(new Set<string>());
   const discoveryOrigins = useRef(new Map<string, DiscoveryOrigin>());
+  const descendIds = useRef(new Set<string>());
+  const expandedIntermediates = useRef(new Set<string>());
+  const descendDiscoverRef = useRef(false);
   const activeWorkersRef = useRef(0);
   const discoveryGeneration = useRef(0);
   const discoveryAbort = useRef(new AbortController());
@@ -505,38 +511,91 @@ export const GraphSessionProvider = ({
     });
   };
 
-  const enqueueDiscovery = (ids: string[]) => {
+  const enqueueDiscovery = (
+    ids: string[],
+    options?: { descend?: boolean; originId?: string },
+  ): boolean => {
     if (
       !mayEnqueueDiscovery(memoryBlockedRef.current, memoryUnlockedRef.current)
     ) {
       memoryPausedRef.current = true;
       if (!isModalShowed("memory-pressure-modal"))
         showModal("memory-pressure-modal");
-      return;
+      return false;
     }
-    const fresh = liveRef.current.admit(ids);
-    if (fresh.length === 0) return;
-    const menu = menuRef.current as GraphNode | undefined;
-    if (menu?.id) {
-      const hints = menu.info?.ec.payload?.authority_hints ?? [];
-      for (const id of fresh) {
-        discoveryOrigins.current.set(id, {
-          originId: menu.id,
-          originIsParent: !hints.some((hint) => sameEntity(hint, id)),
-        });
+    if (options?.descend) {
+      for (const id of ids) {
+        if (!id) continue;
+        descendIds.current.add(cleanEntityID(id));
       }
     }
-    queueRef.current.push(...fresh);
-    setPumpEpoch((epoch) => epoch + 1);
-    publishProgress();
+    const fresh = liveRef.current.admit(ids);
+    if (fresh.length > 0) {
+      if (options?.originId) {
+        for (const id of fresh) {
+          discoveryOrigins.current.set(id, {
+            originId: options.originId,
+            originIsParent: true,
+          });
+        }
+      } else {
+        const menu = menuRef.current as GraphNode | undefined;
+        if (menu?.id) {
+          const hints = menu.info?.ec.payload?.authority_hints ?? [];
+          for (const id of fresh) {
+            discoveryOrigins.current.set(id, {
+              originId: menu.id,
+              originIsParent: !hints.some((hint) => sameEntity(hint, id)),
+            });
+          }
+        }
+      }
+      queueRef.current.push(...fresh);
+      setPumpEpoch((epoch) => epoch + 1);
+      publishProgress();
+    }
+    if (options?.descend) expandDiscovered(ids);
+    return true;
   };
 
-  const onNodesAdd = (entityIds: string[]) => {
+  const expandDiscovered = (ids: string[]) => {
+    const generation = discoveryGeneration.current;
+    const pending: string[] = [];
+    for (const id of ids) {
+      if (!id || !liveRef.current.hasNode(id)) continue;
+      const key = cleanEntityID(id);
+      descendIds.current.delete(key);
+      if (expandedIntermediates.current.has(key)) continue;
+      expandedIntermediates.current.add(key);
+      pending.push(id);
+    }
+    if (pending.length === 0) return;
+    void (async () => {
+      for (const id of pending) {
+        if (discoveryGeneration.current !== generation) return;
+        const info = await entityStore.get(id);
+        if (discoveryGeneration.current !== generation) return;
+        const children = intermediateSubordinates(info);
+        if (children.length === 0) {
+          if (!info) expandedIntermediates.current.delete(cleanEntityID(id));
+          continue;
+        }
+        const accepted = enqueueDiscovery(children, {
+          descend: true,
+          originId: id,
+        });
+        if (!accepted) expandedIntermediates.current.delete(cleanEntityID(id));
+      }
+    })();
+  };
+
+  const onNodesAdd = (entityIds: string[], descend = false) => {
     if (entityIds.length === 0) return;
     if (entityIds.length === 1) {
-      enqueueDiscovery(entityIds);
+      enqueueDiscovery(entityIds, { descend });
       return;
     }
+    descendDiscoverRef.current = descend;
     setToDiscoverList(entityIds);
     showModal("warning-modal");
   };
@@ -728,6 +787,8 @@ export const GraphSessionProvider = ({
     inFlightRef.current = new Set();
     activeWorkersRef.current = 0;
     discoveryOrigins.current.clear();
+    descendIds.current.clear();
+    expandedIntermediates.current.clear();
     pumpGraphRef.current = undefined;
     queueRef.current = [];
     setDiscoveryRun(null);
@@ -1019,6 +1080,7 @@ export const GraphSessionProvider = ({
     liveRef.current.forgetQueued(discovery);
     activeWorkersRef.current = Math.max(0, activeWorkersRef.current - 1);
     discoveryOrigins.current.delete(discovery);
+    descendIds.current.delete(cleanEntityID(discovery));
     setPumpEpoch((epoch) => epoch + 1);
     publishProgress();
   };
@@ -1041,6 +1103,20 @@ export const GraphSessionProvider = ({
     if (liveRef.current.graph.nodes.length > before)
       arrangePending.current = true;
     scheduleFlush();
+    const key = cleanEntityID(discovery);
+    if (!descendIds.current.has(key)) return;
+    if (expandedIntermediates.current.has(key)) return;
+    const found = discovered.nodes.find((node) =>
+      sameEntity(node.id, discovery),
+    );
+    const children = intermediateSubordinates(found?.info);
+    if (children.length === 0) return;
+    expandedIntermediates.current.add(key);
+    const accepted = enqueueDiscovery(children, {
+      descend: true,
+      originId: found?.id ?? discovery,
+    });
+    if (!accepted) expandedIntermediates.current.delete(key);
   };
 
   const settleDiscovery = async (discovery: string, generation: number) => {
@@ -1204,6 +1280,8 @@ export const GraphSessionProvider = ({
     },
     arrangeNodes: () => viewportRef.current?.arrange(gapRef.current),
     shrinkNodes: () => viewportRef.current?.shrink(gapRef.current),
+    layoutNodes: (kind: LayoutKind) =>
+      viewportRef.current?.arrangeLayout(kind, gapRef.current),
     centerView: () => viewportRef.current?.center(),
     engine,
     setEngine: (next: ViewEngineId) => {
@@ -1270,10 +1348,16 @@ export const GraphSessionProvider = ({
     isDisconnected,
     isInDiscoveryQueue,
     acceptDiscoverList: () => {
-      enqueueDiscovery(toDiscoverList);
+      enqueueDiscovery(toDiscoverList, {
+        descend: descendDiscoverRef.current,
+      });
+      descendDiscoverRef.current = false;
       setToDiscoverList([]);
     },
-    dismissDiscoverList: () => setToDiscoverList([]),
+    dismissDiscoverList: () => {
+      descendDiscoverRef.current = false;
+      setToDiscoverList([]);
+    },
     exportGraph: (staticExport: boolean) => {
       if (!staticExport) {
         downloadJsonFile(exportView(liveRef.current.graph, false));

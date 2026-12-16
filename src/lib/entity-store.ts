@@ -1,3 +1,4 @@
+import { LoggedError, MAX_LOGGED_ERRORS } from "./errors";
 import { Graph, GraphEdge, GraphNode } from "./graph-data/types";
 import { SessionIndexEdge, SessionIndexNode } from "./graph-view/types";
 import { DISCOVERY_CONCURRENCY } from "./openid-federation/requestPool";
@@ -22,11 +23,12 @@ export interface DatabaseAccount {
   snapshotNodes: number;
   snapshotEdges: number;
   sessions: number;
+  errors: number;
   bytes: number;
   quota: number;
 }
 const DB_NAME = "openid-federation-browser";
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 const ENTITIES = "entities";
 const STATEMENTS = "statements";
 const SESSIONS = "sessions";
@@ -35,7 +37,19 @@ const TOPOLOGY_EDGES = "topology-edges";
 const SNAPSHOT_NODES = "snapshot-nodes";
 const SNAPSHOT_EDGES = "snapshot-edges";
 const PENDING_IMPORT_KEY = "pending-import";
+const ERRORS = "errors";
 const TOPOLOGY_CHUNK = 1000;
+
+type StoredError = LoggedError & { seq: number };
+
+const toLoggedError = (entry: StoredError): LoggedError => ({
+  id: entry.id,
+  at: entry.at,
+  source: entry.source,
+  entity: entry.entity,
+  message: entry.message,
+  detail: entry.detail,
+});
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
@@ -74,6 +88,10 @@ export class EntityStore {
   private pinned = new Set<string>();
   private retainedBytes = 0;
   private database: Promise<IDBDatabase | null> | undefined;
+  private errorChain: Promise<unknown> = Promise.resolve();
+  /** Holds the log only when IndexedDB cannot be opened. */
+  private errorFallback: StoredError[] = [];
+  private errorSeq = 0;
 
   pin(id: string) {
     this.pinned.add(cleanEntityID(id));
@@ -135,6 +153,7 @@ export class EntityStore {
       snapshotNodes,
       snapshotEdges,
       sessions,
+      errors,
     ] = await Promise.all([
       this.count(db, ENTITIES),
       this.count(db, STATEMENTS),
@@ -143,6 +162,7 @@ export class EntityStore {
       this.count(db, SNAPSHOT_NODES),
       this.count(db, SNAPSHOT_EDGES),
       this.count(db, SESSIONS),
+      this.count(db, ERRORS),
     ]);
     const estimate = await readStorageEstimate();
     return {
@@ -153,6 +173,7 @@ export class EntityStore {
       snapshotNodes,
       snapshotEdges,
       sessions,
+      errors,
       bytes: estimate.bytes,
       quota: estimate.quota,
     };
@@ -515,6 +536,116 @@ export class EntityStore {
     });
   }
 
+  /** Append error-console records and drop the oldest past the cap. */
+  appendErrors(entries: LoggedError[]): Promise<number> {
+    return this.enqueue(() => this.writeErrors(entries));
+  }
+
+  readErrors(): Promise<LoggedError[]> {
+    return this.enqueue(() => this.readErrorsNow());
+  }
+
+  countErrors(): Promise<number> {
+    return this.enqueue(() => this.countErrorsNow());
+  }
+
+  clearErrors(): Promise<void> {
+    return this.enqueue(() => this.clearErrorsNow());
+  }
+
+  private enqueue<T>(work: () => Promise<T>): Promise<T> {
+    const run = this.errorChain.then(work, work);
+    this.errorChain = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  private async writeErrors(entries: LoggedError[]): Promise<number> {
+    if (entries.length === 0) return this.countErrorsNow();
+    const db = await this.open();
+    if (!db || !db.objectStoreNames.contains(ERRORS)) {
+      const start = this.errorSeq + entries.length;
+      const stored = entries.map((entry, index) => ({
+        ...entry,
+        seq: start - index,
+      }));
+      this.errorSeq = start;
+      this.errorFallback = [...stored, ...this.errorFallback].slice(
+        0,
+        MAX_LOGGED_ERRORS,
+      );
+      return this.errorFallback.length;
+    }
+
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const tx = db.transaction(ERRORS, "readwrite");
+      const store = tx.objectStore(ERRORS);
+      const finish = (error?: unknown) => {
+        if (settled) return;
+        settled = true;
+        if (error) reject(error instanceof Error ? error : tx.error);
+        else resolve();
+      };
+      const newest = store.index("seq").openCursor(null, "prev");
+      newest.onerror = () => finish(newest.error);
+      newest.onsuccess = () => {
+        const max = (newest.result?.value as StoredError | undefined)?.seq ?? 0;
+        const start = max + entries.length;
+        entries.forEach((entry, index) => {
+          store.put({ ...entry, seq: start - index });
+        });
+        const countReq = store.count();
+        countReq.onerror = () => finish(countReq.error);
+        countReq.onsuccess = () => {
+          let extra = countReq.result - MAX_LOGGED_ERRORS;
+          if (extra <= 0) return;
+          const oldest = store.index("seq").openCursor();
+          oldest.onerror = () => finish(oldest.error);
+          oldest.onsuccess = () => {
+            const cursor = oldest.result;
+            if (!cursor || extra <= 0) return;
+            cursor.delete();
+            extra -= 1;
+            cursor.continue();
+          };
+        };
+      };
+      tx.oncomplete = () => finish();
+      tx.onerror = () => finish(tx.error);
+      tx.onabort = () => finish(tx.error);
+    });
+    return this.count(db, ERRORS);
+  }
+
+  private async readErrorsNow(): Promise<LoggedError[]> {
+    const db = await this.open();
+    if (!db || !db.objectStoreNames.contains(ERRORS))
+      return this.errorFallback.map(toLoggedError);
+    const stored = await this.getAll<StoredError>(db, ERRORS);
+    stored.sort((left, right) => right.seq - left.seq);
+    return stored.map(toLoggedError);
+  }
+
+  private async countErrorsNow(): Promise<number> {
+    const db = await this.open();
+    if (!db || !db.objectStoreNames.contains(ERRORS))
+      return this.errorFallback.length;
+    return this.count(db, ERRORS);
+  }
+
+  private async clearErrorsNow(): Promise<void> {
+    this.errorFallback = [];
+    this.errorSeq = 0;
+    const db = await this.open();
+    if (!db || !db.objectStoreNames.contains(ERRORS)) return;
+    await this.transact([ERRORS], (tx) => {
+      tx.objectStore(ERRORS).clear();
+    });
+  }
+
   private open(): Promise<IDBDatabase | null> {
     if (this.database) return this.database;
     this.database = new Promise((resolve) => {
@@ -539,6 +670,10 @@ export class EntityStore {
           db.createObjectStore(SNAPSHOT_NODES);
         if (!db.objectStoreNames.contains(SNAPSHOT_EDGES))
           db.createObjectStore(SNAPSHOT_EDGES);
+        if (!db.objectStoreNames.contains(ERRORS)) {
+          const errors = db.createObjectStore(ERRORS, { keyPath: "id" });
+          errors.createIndex("seq", "seq");
+        }
       };
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => resolve(null);

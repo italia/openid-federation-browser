@@ -7,10 +7,15 @@ import React, {
   useState,
 } from "react";
 import { GraphCanvas, GraphCanvasRef, Sphere, SphereWithIcon } from "reagraph";
-import { separatePoints, shrinkPoints } from "../../lib/graph-view/arrange";
+import {
+  layoutView,
+  separatePoints,
+  shrinkPoints,
+} from "../../lib/graph-view/arrange";
 import { LOGO_BUDGET } from "../../lib/graph-view/budget";
 import {
   GraphViewportHandle,
+  LayoutKind,
   ViewEdge,
   ViewNode,
 } from "../../lib/graph-view/types";
@@ -75,8 +80,26 @@ export const ReagraphStage = forwardRef<
   const canvasRef = useRef<GraphCanvasRef | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const later = useRef<number | undefined>(undefined);
+  const nodesRef = useRef(nodes);
+  const edgesRef = useRef(edges);
+  nodesRef.current = nodes;
+  edgesRef.current = edges;
   const [epoch, setEpoch] = useState(0);
   const [lost, setLost] = useState(false);
+  const placed = useRef(new Map<string, { x: number; y: number }>());
+  const [placedEpoch, setPlacedEpoch] = useState(0);
+  const layoutOverrides = useMemo(
+    () =>
+      placedEpoch === 0
+        ? undefined
+        : {
+            getNodePosition: (id: string) => {
+              const at = placed.current.get(id);
+              return at ? { x: at.x, y: at.y, z: 0 } : { x: 0, y: 0, z: 0 };
+            },
+          },
+    [placedEpoch],
+  );
   const logoIds = useMemo(() => {
     const ids = new Set<string>();
     if (!logosVisible) return ids;
@@ -98,6 +121,14 @@ export const ReagraphStage = forwardRef<
   }, [lost, epoch, nodes]);
 
   useEffect(() => () => window.clearTimeout(later.current), []);
+
+  useEffect(() => {
+    if (placedEpoch === 0) return;
+    window.clearTimeout(later.current);
+    later.current = window.setTimeout(() => {
+      canvasRef.current?.fitNodesInView();
+    }, 80);
+  }, [placedEpoch]);
 
   useImperativeHandle(ref, () => {
     const whenSceneReady = (
@@ -170,6 +201,40 @@ export const ReagraphStage = forwardRef<
           }
         });
       },
+      arrangeLayout(kind: LayoutKind, gapPx: number) {
+        whenSceneReady(({ graph, worldPerPixel }) => {
+          const laid = layoutView(
+            nodesRef.current,
+            edgesRef.current,
+            kind,
+            gapPx,
+          );
+          if (laid.length === 0) return;
+          let minX = Infinity;
+          let maxX = -Infinity;
+          let minY = Infinity;
+          let maxY = -Infinity;
+          for (const point of laid) {
+            if (point.x < minX) minX = point.x;
+            if (point.x > maxX) maxX = point.x;
+            if (point.y < minY) minY = point.y;
+            if (point.y > maxY) maxY = point.y;
+          }
+          const cx = (minX + maxX) / 2;
+          const cy = (minY + maxY) / 2;
+          const next = new Map<string, { x: number; y: number }>();
+          for (const point of laid) {
+            // Layout y grows downward. This scene's y grows upward.
+            const x = (point.x - cx) * worldPerPixel;
+            const y = -(point.y - cy) * worldPerPixel;
+            next.set(point.id, { x, y });
+            if (!graph.hasNode(point.id)) continue;
+            graph.mergeNodeAttributes(point.id, { x, y, fx: x, fy: y });
+          }
+          placed.current = next;
+          setPlacedEpoch((value) => value + 1);
+        });
+      },
       center() {
         whenSceneReady(() => {
           canvasRef.current?.fitNodesInView();
@@ -206,6 +271,11 @@ export const ReagraphStage = forwardRef<
           selections={selections}
           actives={actives}
           labelType="auto"
+          layoutOverrides={
+            layoutOverrides as unknown as React.ComponentProps<
+              typeof GraphCanvas
+            >["layoutOverrides"]
+          }
           onNodeClick={(node) => onNodeClick(node.id)}
           onNodeDoubleClick={(node) => onNodeDoubleClick(node.id)}
           onCanvasClick={onCanvasClick}

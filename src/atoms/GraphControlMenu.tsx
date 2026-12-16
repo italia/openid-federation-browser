@@ -4,7 +4,11 @@ import { IconAtom } from "./Icon";
 import { FormattedMessage, useIntl } from "react-intl";
 import headerStyle from "../css/Header.module.css";
 import bodyStyle from "../css/BodyComponent.module.css";
-import { VIEW_ENGINES, ViewEngineId } from "../lib/graph-view/types";
+import {
+  LayoutKind,
+  VIEW_ENGINES,
+  ViewEngineId,
+} from "../lib/graph-view/types";
 
 export interface GraphControlMenuAtomProps {
   showTCButton: boolean;
@@ -19,6 +23,7 @@ export interface GraphControlMenuAtomProps {
   onGapChange: (gap: number) => void;
   onArrange: () => void;
   onShrink: () => void;
+  onLayout: (kind: LayoutKind) => void;
   onCenter: () => void;
   engine: ViewEngineId;
   onEngineChange: (engine: ViewEngineId) => void;
@@ -37,6 +42,7 @@ export const GraphControlMenuAtom = ({
   onGapChange,
   onArrange,
   onShrink,
+  onLayout,
   onCenter,
   engine,
   onEngineChange,
@@ -46,6 +52,7 @@ export const GraphControlMenuAtom = ({
     const stored = Number(localStorage.getItem("node-gap"));
     return String(Number.isFinite(stored) && stored > 0 ? stored : 24);
   });
+  const [layoutKind, setLayoutKind] = useState<LayoutKind>("star");
   return (
     <div className={bodyStyle.viewportControls}>
       <button
@@ -256,6 +263,37 @@ export const GraphControlMenuAtom = ({
           <FormattedMessage id="shrink_nodes" />
         </button>
       </label>
+      <div className={bodyStyle.layoutField}>
+        <label className="visually-hidden" htmlFor="layout-kind">
+          <FormattedMessage id="layout_kind" />
+        </label>
+        <select
+          id="layout-kind"
+          className={bodyStyle.layoutSelect}
+          data-testid="layout-kind-select"
+          aria-label={intl.formatMessage({ id: "layout_kind" })}
+          value={layoutKind}
+          onChange={(event) => setLayoutKind(event.target.value as LayoutKind)}
+        >
+          <option value="star">
+            {intl.formatMessage({ id: "layout_star" })}
+          </option>
+          <option value="tree-down">
+            {intl.formatMessage({ id: "layout_tree_down" })}
+          </option>
+          <option value="tree-up">
+            {intl.formatMessage({ id: "layout_tree_up" })}
+          </option>
+        </select>
+        <button
+          type="button"
+          className={`btn btn-primary btn-sm py-1 px-2 ${headerStyle.headerText}`}
+          onClick={() => onLayout(layoutKind)}
+          data-testid="layout-apply-button"
+        >
+          <FormattedMessage id="layout_apply" />
+        </button>
+      </div>
       <select
         className={bodyStyle.engineSelect}
         data-testid="view-engine-select"
