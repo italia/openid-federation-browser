@@ -1,9 +1,11 @@
-import React, { useSyncExternalStore } from "react";
+import React, { useEffect, useSyncExternalStore } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import config from "../../package.json";
 import {
+  DB_SAMPLE_MS,
   formatByteSize,
   getPageMeter,
+  refreshDatabase,
   subscribePageMeter,
 } from "../lib/pageMeter";
 
@@ -15,16 +17,43 @@ export const Footer = () => {
     getPageMeter,
     getPageMeter,
   );
-  const memory = formatByteSize(meter.bytes, (value, digits) =>
+  const formatNumber = (value: number, digits: number) =>
     intl.formatNumber(value, {
       maximumFractionDigits: digits,
       minimumFractionDigits: 0,
-    }),
-  );
+    });
+  const memory = formatByteSize(meter.bytes, formatNumber);
+  const database = meter.database;
+  const values = {
+    count: meter.entities,
+    memory,
+    dbEntities: database?.entities ?? 0,
+    dbStatements: database?.statements ?? 0,
+    dbNodes: database?.nodes ?? 0,
+    dbEdges: database?.edges ?? 0,
+    dbSnapshots: database ? database.snapshotNodes + database.snapshotEdges : 0,
+    dbSessions: database?.sessions ?? 0,
+    dbMemory: formatByteSize(database?.bytes ?? 0, formatNumber),
+    dbQuota: formatByteSize(database?.quota ?? 0, formatNumber),
+    quota: database && database.quota > 0 ? "known" : "none",
+  };
+  const withDatabase = database !== null;
   const status = intl.formatMessage(
-    { id: "footer_meter_label" },
-    { count: meter.entities, memory },
+    { id: withDatabase ? "footer_meter_label_db" : "footer_meter_label" },
+    values,
   );
+  const visible = intl.formatMessage(
+    { id: withDatabase ? "footer_meter_db" : "footer_meter" },
+    values,
+  );
+
+  useEffect(() => {
+    void refreshDatabase();
+    const timer = window.setInterval(() => {
+      void refreshDatabase();
+    }, DB_SAMPLE_MS);
+    return () => window.clearInterval(timer);
+  }, []);
 
   return (
     <footer id="page-footer" role="contentinfo" tabIndex={-1}>
@@ -51,12 +80,7 @@ export const Footer = () => {
           )}
         </nav>
         <p className="footer-meter" title={status} aria-label={status}>
-          <span aria-hidden="true">
-            {intl.formatMessage(
-              { id: "footer_meter" },
-              { count: meter.entities, memory },
-            )}
-          </span>
+          <span aria-hidden="true">{visible}</span>
         </p>
       </div>
     </footer>

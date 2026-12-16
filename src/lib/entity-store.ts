@@ -12,6 +12,19 @@ export interface MemoryAccount {
   bytes: number;
   open: number;
 }
+
+/** IndexedDB record counts, plus the origin storage estimate. */
+export interface DatabaseAccount {
+  entities: number;
+  statements: number;
+  nodes: number;
+  edges: number;
+  snapshotNodes: number;
+  snapshotEdges: number;
+  sessions: number;
+  bytes: number;
+  quota: number;
+}
 const DB_NAME = "openid-federation-browser";
 const DB_VERSION = 3;
 const ENTITIES = "entities";
@@ -107,6 +120,41 @@ export class EntityStore {
       payloads: this.entities.size + this.statements.size,
       bytes: this.retainedBytes,
       open: this.pinned.size,
+    };
+  }
+
+  /** Counts stored records. Payloads stay on disk; only the storage estimate is read. */
+  async statistics(): Promise<DatabaseAccount | null> {
+    const db = await this.open();
+    if (!db) return null;
+    const [
+      entities,
+      statements,
+      nodes,
+      edges,
+      snapshotNodes,
+      snapshotEdges,
+      sessions,
+    ] = await Promise.all([
+      this.count(db, ENTITIES),
+      this.count(db, STATEMENTS),
+      this.count(db, TOPOLOGY_NODES),
+      this.count(db, TOPOLOGY_EDGES),
+      this.count(db, SNAPSHOT_NODES),
+      this.count(db, SNAPSHOT_EDGES),
+      this.count(db, SESSIONS),
+    ]);
+    const estimate = await readStorageEstimate();
+    return {
+      entities,
+      statements,
+      nodes,
+      edges,
+      snapshotNodes,
+      snapshotEdges,
+      sessions,
+      bytes: estimate.bytes,
+      quota: estimate.quota,
     };
   }
 
@@ -521,6 +569,13 @@ export class EntityStore {
     });
   }
 
+  private count(db: IDBDatabase, name: string): Promise<number> {
+    if (!db.objectStoreNames.contains(name)) return Promise.resolve(0);
+    return this.request(
+      db.transaction(name, "readonly").objectStore(name).count(),
+    );
+  }
+
   private getAll<T>(
     db: IDBDatabase,
     name: string,
@@ -534,5 +589,24 @@ export class EntityStore {
 
 const snapshotRange = (name: string) =>
   IDBKeyRange.bound([name, ""], [name, "\uffff"]);
+
+const readStorageEstimate = async (): Promise<{
+  bytes: number;
+  quota: number;
+}> => {
+  const estimate = globalThis.navigator?.storage?.estimate;
+  if (!estimate) return { bytes: 0, quota: 0 };
+  try {
+    const result = await estimate.call(globalThis.navigator.storage);
+    const bytes = result.usage ?? 0;
+    const quota = result.quota ?? 0;
+    return {
+      bytes: Number.isFinite(bytes) && bytes > 0 ? bytes : 0,
+      quota: Number.isFinite(quota) && quota > 0 ? quota : 0,
+    };
+  } catch {
+    return { bytes: 0, quota: 0 };
+  }
+};
 
 export const entityStore = new EntityStore();

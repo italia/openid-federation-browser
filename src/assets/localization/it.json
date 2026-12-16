@@ -10,6 +10,8 @@
   "footer_nav_label": "Piè di pagina",
   "footer_meter": "{count, plural, one {# entità} other {# entità}} | {memory}",
   "footer_meter_label": "{count, plural, one {# entità caricata} other {# entità caricate}}, {memory} di memoria primaria in uso",
+  "footer_meter_db": "{count, plural, one {# entità} other {# entità}} | {memory} | DB {dbEntities, plural, one {# entità} other {# entità}}, {dbStatements, plural, one {# statement} other {# statement}}, {dbNodes, plural, one {# nodo} other {# nodi}}, {dbEdges, plural, one {# collegamento} other {# collegamenti}}, {dbMemory}",
+  "footer_meter_label_db": "{count, plural, one {# entità caricata} other {# entità caricate}}, {memory} di memoria primaria in uso. Database: {dbEntities, plural, one {# entità archiviata} other {# entità archiviate}}, {dbStatements, plural, one {# statement} other {# statement}}, {dbNodes, plural, one {# nodo di topologia} other {# nodi di topologia}}, {dbEdges, plural, one {# collegamento di topologia} other {# collegamenti di topologia}}, {dbSnapshots, plural, one {# record di snapshot} other {# record di snapshot}}, {dbSessions, plural, one {# record di sessione} other {# record di sessione}}, {dbMemory} di archiviazione del browser in uso{quota, select, known {, quota {dbQuota}} other {}}.",
   "insert_trust_node_url_option": "Inserisci un Trust Anchor",
   "select_trust_node_url_option": "Seleziona un Trust Anchor",
   "cors_warning": "Né il proxy CORS né il plug-in disabilitatore dei CORS sono impostati. Potresti riscontrare problemi nel recupero dei dati.",

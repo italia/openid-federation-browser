@@ -10,6 +10,8 @@
   "footer_nav_label": "Footer",
   "footer_meter": "{count, plural, one {# entity} other {# entities}} | {memory}",
   "footer_meter_label": "{count, plural, one {# loaded entity} other {# loaded entities}}, {memory} of primary memory in use",
+  "footer_meter_db": "{count, plural, one {# entity} other {# entities}} | {memory} | DB {dbEntities, plural, one {# entity} other {# entities}}, {dbStatements, plural, one {# statement} other {# statements}}, {dbNodes, plural, one {# node} other {# nodes}}, {dbEdges, plural, one {# edge} other {# edges}}, {dbMemory}",
+  "footer_meter_label_db": "{count, plural, one {# loaded entity} other {# loaded entities}}, {memory} of primary memory in use. Database: {dbEntities, plural, one {# stored entity} other {# stored entities}}, {dbStatements, plural, one {# statement} other {# statements}}, {dbNodes, plural, one {# topology node} other {# topology nodes}}, {dbEdges, plural, one {# topology edge} other {# topology edges}}, {dbSnapshots, plural, one {# snapshot record} other {# snapshot records}}, {dbSessions, plural, one {# session record} other {# session records}}, {dbMemory} of browser storage in use{quota, select, known {, quota {dbQuota}} other {}}.",
   "insert_trust_node_url_option": "Insert a Trust Anchor",
   "select_trust_node_url_option": "Select a Trust Anchor",
   "cors_warning": "Neither the CORS proxy nor the CORS disabler plug-in is set. You may experience issues with fetching data.",

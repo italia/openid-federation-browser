@@ -48,4 +48,9 @@ describe("EntityStore primary memory", () => {
     const graph = { nodes: [node("https://a.example")], edges: [] };
     expect(await store.hydrate(graph, [])).toBe(graph);
   });
+
+  it("reports no database when IndexedDB is missing", async () => {
+    const store = new EntityStore();
+    expect(await store.statistics()).toBeNull();
+  });
 });

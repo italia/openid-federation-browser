@@ -334,11 +334,12 @@
 
 .footer-meter {
   margin: 0 0 0 auto;
-  flex: 0 0 auto;
+  flex: 1 1 auto;
+  min-width: 12rem;
   color: #fff;
   font-size: 0.875rem;
   line-height: 1.2;
-  white-space: nowrap;
+  white-space: normal;
   text-align: right;
 }
 
