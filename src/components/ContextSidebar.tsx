@@ -281,9 +281,11 @@ export const ContextSideBar = () => {
           btnClassName="btn-danger btn-sm"
           action={() => {
             if (!dataPresent || !currentContextMenu) return;
-            if (isNode(currentContextMenu))
+            if (isNode(currentContextMenu)) {
               onNodesRemove([currentContextMenu.id]);
-            else onEdgeRemove(currentContextMenu.id);
+              return;
+            }
+            onEdgeRemove(currentContextMenu.id);
             closeSidebar();
           }}
         />

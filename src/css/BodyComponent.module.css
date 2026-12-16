@@ -68,15 +68,77 @@
 .viewportControls {
   z-index: 9;
   position: absolute;
-  top: 15px;
-  right: 15px;
-  padding: 1px;
+  top: 8px;
+  right: 8px;
+  bottom: 8px;
+  box-sizing: border-box;
+  width: 20rem;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  color: #1a1a1a;
+  background: #fff;
+  border: 1px solid #d9dadb;
+  border-radius: 4px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+}
+
+.viewportControlsCollapsed {
+  bottom: auto;
+}
+
+.viewportControlsHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex: 0 0 auto;
+  padding: 0.45rem 0.35rem 0.45rem 0.75rem;
+  border-top: 4px solid #0066cc;
+  border-bottom: 1px solid #d9dadb;
+  background: #fff;
+}
+
+.viewportControlsCollapsed .viewportControlsHeader {
+  border-bottom-color: transparent;
+}
+
+.viewportControlsTitle {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.2;
+  font-weight: 700;
+  color: #17324d;
+}
+
+.viewportControlsHeader :global(.btn) {
+  color: #0066cc;
+}
+
+.viewportControlsBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0.15rem 0.5rem 0.5rem;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.viewportControlsBody[hidden] {
+  display: none;
+}
+
+.viewportControls :global(.btn:disabled),
+.viewportControls :global(.btn.disabled) {
+  opacity: 1;
+  background-color: #5c6f82;
+  border-color: #5c6f82;
   color: #fff;
 }
 
 .gapField {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 0.35rem;
   align-items: center;
   margin-top: 0.5rem;
@@ -84,7 +146,20 @@
 }
 
 .gapField input {
-  width: 4.5rem;
+  width: 3.5rem;
+  flex: 0 0 auto;
+}
+
+.gapActions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.gapActions :global(.btn) {
+  white-space: nowrap;
 }
 
 .engineSelect {

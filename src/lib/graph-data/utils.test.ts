@@ -7,7 +7,9 @@ import {
   linkDiscovery,
   NEUTRAL_EDGE_FILL,
   INVALID_EDGE_FILL,
+  removeEntities,
   removeSubGraph,
+  subordinateClosure,
   updateGraph,
 } from "./utils";
 
@@ -21,6 +23,149 @@ const node = (id: string): GraphNode =>
       ec: { entity: id, subordinates: {} },
     },
   }) as unknown as GraphNode;
+
+describe("removeEntities", () => {
+  it("drops the selected entities and every link that touches them", () => {
+    const graph: Graph = {
+      nodes: [
+        node("https://anchor.example"),
+        node("https://mid.example"),
+        node("https://leaf.example"),
+      ],
+      edges: [
+        {
+          id: "anchor-mid",
+          source: "https://anchor.example",
+          target: "https://mid.example",
+          label: "anchor-mid",
+        },
+        {
+          id: "mid-leaf",
+          source: "https://mid.example",
+          target: "https://leaf.example",
+          label: "mid-leaf",
+        },
+      ],
+    };
+
+    const next = removeEntities(graph, ["https://mid.example/"]);
+
+    expect(next.nodes.map((item) => item.id)).toEqual([
+      "https://anchor.example",
+      "https://leaf.example",
+    ]);
+    expect(next.edges).toEqual([]);
+  });
+});
+
+const chain = (): Graph => ({
+  nodes: [
+    node("https://anchor.example"),
+    node("https://mid.example"),
+    node("https://leaf.example"),
+    node("https://other.example"),
+  ],
+  edges: [
+    {
+      id: "anchor-mid",
+      source: "https://anchor.example",
+      target: "https://mid.example",
+      label: "anchor-mid",
+    },
+    {
+      id: "mid-leaf",
+      source: "https://mid.example",
+      target: "https://leaf.example",
+      label: "mid-leaf",
+    },
+    {
+      id: "anchor-other",
+      source: "https://anchor.example",
+      target: "https://other.example",
+      label: "anchor-other",
+    },
+  ],
+});
+
+describe("subordinateClosure", () => {
+  it("keeps the selected entity and drops its parent", () => {
+    expect(subordinateClosure(chain(), ["https://mid.example/"])).toEqual([
+      "https://mid.example",
+      "https://leaf.example",
+    ]);
+  });
+
+  it("includes every descendant of the selected entities", () => {
+    expect(
+      subordinateClosure(chain(), ["https://anchor.example"]).sort(),
+    ).toEqual([
+      "https://anchor.example",
+      "https://leaf.example",
+      "https://mid.example",
+      "https://other.example",
+    ]);
+  });
+
+  it("removes a shared subordinate once and leaves the other parent", () => {
+    const graph = chain();
+    graph.edges.push({
+      id: "other-leaf",
+      source: "https://other.example",
+      target: "https://leaf.example",
+      label: "other-leaf",
+    });
+
+    const ids = subordinateClosure(graph, ["https://mid.example"]);
+    expect(ids).toEqual(["https://mid.example", "https://leaf.example"]);
+
+    const next = removeEntities(graph, ids);
+    expect(next.nodes.map((item) => item.id)).toEqual([
+      "https://anchor.example",
+      "https://other.example",
+    ]);
+    expect(next.edges.map((edge) => edge.id)).toEqual(["anchor-other"]);
+  });
+
+  it("does not follow an entity that only shares a prefix", () => {
+    const graph: Graph = {
+      nodes: [node("https://a.example"), node("https://a.example.evil")],
+      edges: [],
+    };
+    expect(subordinateClosure(graph, ["https://a.example"])).toEqual([
+      "https://a.example",
+    ]);
+  });
+
+  it("stops when edges form a cycle", () => {
+    const graph: Graph = {
+      nodes: [node("https://a.example"), node("https://b.example")],
+      edges: [
+        {
+          id: "a-b",
+          source: "https://a.example",
+          target: "https://b.example",
+          label: "a-b",
+        },
+        {
+          id: "b-a",
+          source: "https://b.example",
+          target: "https://a.example",
+          label: "b-a",
+        },
+      ],
+    };
+    expect(subordinateClosure(graph, ["https://a.example"]).sort()).toEqual([
+      "https://a.example",
+      "https://b.example",
+    ]);
+  });
+
+  it("keeps a selected id that is not in the graph", () => {
+    expect(subordinateClosure(chain(), ["https://missing.example"])).toEqual([
+      "https://missing.example",
+    ]);
+  });
+});
 
 describe("removeSubGraph", () => {
   it("removes the selected entity and keeps a different entity that shares a prefix", () => {

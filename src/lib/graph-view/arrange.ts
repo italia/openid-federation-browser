@@ -25,9 +25,44 @@ const CELL = (points: ArrangePoint[], gap: number) => {
   return Math.max(gap + maxR * 2, 1);
 };
 
+/** Same pair always gets the same direction, including when the points coincide. */
+const pairAngle = (leftId: string, rightId: string) => {
+  const [first, second] =
+    leftId < rightId ? [leftId, rightId] : [rightId, leftId];
+  let hash = 2166136261;
+  const text = `${first}\0${second}`;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return ((hash >>> 0) / 4294967296) * Math.PI * 2;
+};
+
+const pushPair = (left: ArrangePoint, right: ArrangePoint, gap: number) => {
+  let dx = right.x - left.x;
+  let dy = right.y - left.y;
+  let distance = Math.hypot(dx, dy);
+  const needed = left.r + right.r + gap;
+  if (distance >= needed) return false;
+  if (distance < 1e-4) {
+    const angle = pairAngle(left.id, right.id);
+    dx = Math.cos(angle);
+    dy = Math.sin(angle);
+    distance = 0;
+  }
+  const push = (needed - distance) / 2;
+  const unit = distance === 0 ? 1 : distance;
+  left.x -= (dx / unit) * push;
+  left.y -= (dy / unit) * push;
+  right.x += (dx / unit) * push;
+  right.y += (dy / unit) * push;
+  return true;
+};
+
 /**
  * Push points apart until each pair is at least the sum of their radii plus
  * `gap` apart. Coordinates are already in the same space as `gap` (pixels).
+ * A second call on the result does not move points that already clear the gap.
  */
 export const separatePoints = (
   points: ArrangePoint[],
@@ -37,42 +72,42 @@ export const separatePoints = (
   if (next.length < 2) return next;
 
   const cell = CELL(next, gap);
-  for (let iteration = 0; iteration < 16; iteration += 1) {
-    const bins = new Map<string, number[]>();
-    next.forEach((point, index) => {
-      const key = `${Math.floor(point.x / cell)}:${Math.floor(point.y / cell)}`;
-      const bucket = bins.get(key);
-      if (bucket) bucket.push(index);
-      else bins.set(key, [index]);
-    });
-
+  const scanAll = next.length <= 800;
+  for (let iteration = 0; iteration < 64; iteration += 1) {
     let moved = false;
-    for (let i = 0; i < next.length; i += 1) {
-      const left = next.at(i);
-      if (!left) continue;
-      const cx = Math.floor(left.x / cell);
-      const cy = Math.floor(left.y / cell);
-      for (let ox = -1; ox <= 1; ox += 1) {
-        for (let oy = -1; oy <= 1; oy += 1) {
-          const neighbors = bins.get(`${cx + ox}:${cy + oy}`);
-          if (!neighbors) continue;
-          for (const j of neighbors) {
-            if (j <= i) continue;
-            const right = next.at(j);
-            if (!right) continue;
-            const dx = right.x - left.x;
-            const dy = right.y - left.y;
-            const distance = Math.hypot(dx, dy) || 0.01;
-            const needed = left.r + right.r + gap;
-            if (distance >= needed) continue;
-            const push = (needed - distance) / 2;
-            const ux = dx / distance;
-            const uy = dy / distance;
-            left.x -= ux * push;
-            left.y -= uy * push;
-            right.x += ux * push;
-            right.y += uy * push;
-            moved = true;
+    if (scanAll) {
+      for (let i = 0; i < next.length; i += 1) {
+        const left = next.at(i);
+        if (!left) continue;
+        for (let j = i + 1; j < next.length; j += 1) {
+          const right = next.at(j);
+          if (!right) continue;
+          if (pushPair(left, right, gap)) moved = true;
+        }
+      }
+    } else {
+      const bins = new Map<string, number[]>();
+      next.forEach((point, index) => {
+        const key = `${Math.floor(point.x / cell)}:${Math.floor(point.y / cell)}`;
+        const bucket = bins.get(key);
+        if (bucket) bucket.push(index);
+        else bins.set(key, [index]);
+      });
+      for (let i = 0; i < next.length; i += 1) {
+        const left = next.at(i);
+        if (!left) continue;
+        const cx = Math.floor(left.x / cell);
+        const cy = Math.floor(left.y / cell);
+        for (let ox = -1; ox <= 1; ox += 1) {
+          for (let oy = -1; oy <= 1; oy += 1) {
+            const neighbors = bins.get(`${cx + ox}:${cy + oy}`);
+            if (!neighbors) continue;
+            for (const j of neighbors) {
+              if (j <= i) continue;
+              const right = next.at(j);
+              if (!right) continue;
+              if (pushPair(left, right, gap)) moved = true;
+            }
           }
         }
       }
@@ -83,9 +118,32 @@ export const separatePoints = (
   return next;
 };
 
+const gapsHold = (
+  points: ArrangePoint[],
+  cx: number,
+  cy: number,
+  scale: number,
+  gap: number,
+) => {
+  for (let i = 0; i < points.length; i += 1) {
+    const left = points.at(i);
+    if (!left) continue;
+    for (let j = i + 1; j < points.length; j += 1) {
+      const right = points.at(j);
+      if (!right) continue;
+      const dx = (right.x - left.x) * scale;
+      const dy = (right.y - left.y) * scale;
+      const needed = left.r + right.r + gap;
+      if (Math.hypot(dx, dy) + 0.5 < needed) return false;
+    }
+  }
+  return true;
+};
+
 /**
- * Pull every point toward the group center, then separate again so no pair
- * ends closer than the sum of the radii plus `gap`.
+ * Scale the group toward its center until some pair sits on the configured
+ * gap. The shape and angles stay as they are. Points that already overlap are
+ * pushed apart instead of being pulled tighter.
  */
 export const shrinkPoints = (
   points: ArrangePoint[],
@@ -96,19 +154,21 @@ export const shrinkPoints = (
 
   const cx = next.reduce((sum, point) => sum + point.x, 0) / next.length;
   const cy = next.reduce((sum, point) => sum + point.y, 0) / next.length;
-  next.forEach((point, index) => {
-    const dx = point.x - cx;
-    const dy = point.y - cy;
-    const distance = Math.hypot(dx, dy);
-    const angle =
-      distance < 0.01
-        ? (2 * Math.PI * index) / next.length
-        : Math.atan2(dy, dx);
-    point.x = cx + Math.cos(angle);
-    point.y = cy + Math.sin(angle);
-  });
+  if (!gapsHold(next, cx, cy, 1, gap)) return separatePoints(next, gap);
 
-  return separatePoints(next, gap);
+  let low = 0;
+  let high = 1;
+  for (let step = 0; step < 24; step += 1) {
+    const mid = (low + high) / 2;
+    if (gapsHold(next, cx, cy, mid, gap)) high = mid;
+    else low = mid;
+  }
+  if (high >= 1 - 1e-4) return next;
+  return next.map((point) => ({
+    ...point,
+    x: cx + (point.x - cx) * high,
+    y: cy + (point.y - cy) * high,
+  }));
 };
 
 interface Forest {

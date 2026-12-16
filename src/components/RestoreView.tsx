@@ -18,33 +18,6 @@ export const RestoreView = () => {
   const navigate = useNavigate();
   const [sessions, setSessions] = useState<Session[]>(getSessionsList());
 
-  const toggleTab = (tab: string) => {
-    const show = tab === "file" ? "file" : "previous";
-    const hide = tab === "file" ? "previous" : "file";
-
-    const showElement = document.getElementById(`nav-${show}`);
-    if (showElement) {
-      showElement.classList.add("active");
-      showElement.classList.add("show");
-    }
-
-    const showElementTab = document.getElementById(`nav-${show}-tab`);
-    if (showElementTab) {
-      showElementTab.classList.add("active");
-    }
-
-    const hideElement = document.getElementById(`nav-${hide}`);
-    if (hideElement) {
-      hideElement.classList.remove("active");
-      hideElement.classList.remove("show");
-    }
-
-    const hideElementTab = document.getElementById(`nav-${hide}-tab`);
-    if (hideElementTab) {
-      hideElementTab.classList.remove("active");
-    }
-  };
-
   const ItemsRenderer = ({ items }: { items: Session[] }) => {
     return (
       <table
@@ -150,71 +123,29 @@ export const RestoreView = () => {
 
   return (
     <div className={bodyStyle.bodyElement}>
-      <ul className="nav nav-tabs auto">
-        <li className="nav-item">
-          <button
-            className="nav-link active"
-            id={`nav-file-tab`}
-            role="tab"
-            onClick={() => toggleTab("file")}
-            data-testid="from-file-tab"
-          >
-            <span className={style.contextAccordinText}>
-              <FormattedMessage id="from_file" />
-            </span>
-          </button>
-        </li>
-        <li className="nav-item">
-          <button
-            className="nav-link"
-            id={`nav-previous-tab`}
-            role="tab"
-            onClick={() => toggleTab("previous")}
-            data-testid="from-previous-tab"
-          >
-            <span className={style.contextAccordinText}>
-              <FormattedMessage id="from_previous_session" />
-            </span>
-          </button>
-        </li>
-      </ul>
-      <div
-        className="tab-content"
-        id="nav-tabContent"
-        style={{ marginTop: "40px" }}
-      >
-        <div
-          className="tab-pane fade show active"
-          id={`nav-file`}
-          role="tabpanel"
-          aria-labelledby="nav-file-tab"
-          style={{ width: "100%" }}
-        >
-          <div className="row">
-            <ViewImportAtom />
-          </div>
-        </div>
-        <div
-          className="tab-pane fade"
-          id={`nav-previous`}
-          role="tabpanel"
-          aria-labelledby="nav-previous-tab"
-          style={{ width: "100%" }}
-        >
-          {sessions.length === 0 ? (
-            <h6>
-              <FormattedMessage id="no_session_available" />
-            </h6>
-          ) : (
-            <PaginatedListAtom
-              itemsPerPage={5}
-              items={sessions}
-              ItemsRenderer={ItemsRenderer}
-              filterFn={undefined}
-            />
-          )}
-        </div>
-      </div>
+      <section aria-labelledby="import-file-title">
+        <h2 id="import-file-title" className="h5 mb-3">
+          <FormattedMessage id="from_file" />
+        </h2>
+        <ViewImportAtom />
+      </section>
+      <section className="mt-5" aria-labelledby="saved-sessions-title">
+        <h2 id="saved-sessions-title" className="h5 mb-3">
+          <FormattedMessage id="from_previous_session" />
+        </h2>
+        {sessions.length === 0 ? (
+          <h6>
+            <FormattedMessage id="no_session_available" />
+          </h6>
+        ) : (
+          <PaginatedListAtom
+            itemsPerPage={5}
+            items={sessions}
+            ItemsRenderer={ItemsRenderer}
+            filterFn={undefined}
+          />
+        )}
+      </section>
     </div>
   );
 };

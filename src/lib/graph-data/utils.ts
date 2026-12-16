@@ -187,6 +187,51 @@ export const removeEntities = (graph: Graph, entityIDs: string | string[]) => {
     : removeNode(graph, entityIDs);
 };
 
+/**
+ * The given entities plus every subordinate reached by following edges from
+ * parent to child. A cycle stops the walk. Roots missing from the graph are
+ * kept so a selection can still be cleared.
+ */
+export const subordinateClosure = (
+  graph: Graph,
+  roots: readonly string[],
+): string[] => {
+  const children = new Map<string, string[]>();
+  for (const edge of graph.edges) {
+    const source = cleanEntityID(edge.source);
+    const target = cleanEntityID(edge.target);
+    const list = children.get(source);
+    if (list) list.push(target);
+    else children.set(source, [target]);
+  }
+  const present = new Map(
+    graph.nodes.map((node) => [cleanEntityID(node.id), node.id]),
+  );
+  const rootKeys = new Set(
+    roots.map((id) => cleanEntityID(id)).filter((id) => id),
+  );
+  const seen = new Set<string>();
+  const ordered: string[] = [];
+  const stack = [...rootKeys];
+  while (stack.length > 0) {
+    const id = stack.pop() as string;
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const stored = present.get(id);
+    if (!stored) {
+      if (rootKeys.has(id)) ordered.push(id);
+      continue;
+    }
+    ordered.push(stored);
+    const kids = children.get(id);
+    if (!kids) continue;
+    for (let index = kids.length - 1; index >= 0; index -= 1) {
+      stack.push(kids[index]);
+    }
+  }
+  return ordered;
+};
+
 export const areDisconnected = (graph: Graph, nodeA: string, nodeB: string) => {
   return !graph.edges.some(
     (edge) =>

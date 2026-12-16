@@ -62,6 +62,34 @@ const place = (index: number, count: number) => {
   return { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius };
 };
 
+/** Where a node lands the first time it is added: beside its parent, or on the opening circle. */
+const seedPosition = (
+  id: string,
+  index: number,
+  count: number,
+  edges: { source: string; target: string }[],
+  known: Map<string, { x: number; y: number }>,
+  toViewport: (point: { x: number; y: number }) => { x: number; y: number },
+  toGraph: (point: { x: number; y: number }) => { x: number; y: number },
+) => {
+  const edge = edges.find((item) => item.target === id);
+  if (edge) {
+    const parent = known.get(edge.source);
+    if (parent) {
+      const siblings = edges.filter((item) => item.source === edge.source);
+      const siblingIndex = Math.max(
+        siblings.findIndex((item) => item.target === id),
+        0,
+      );
+      const offset = spiralPoint(siblingIndex, 28);
+      const at = toViewport(parent);
+      const next = toGraph({ x: at.x + offset.x, y: at.y + offset.y });
+      if (Number.isFinite(next.x) && Number.isFinite(next.y)) return next;
+    }
+  }
+  return place(index, count);
+};
+
 // Sigma refits the whole graph to the node bounding box on every render.
 // Dragging a node outward grows that box, so the same pointer movement
 // becomes a larger jump the farther the node is from the center.
@@ -299,6 +327,31 @@ export const SigmaStage = forwardRef<
         return undefined;
       }
     },
+    resetArrangement() {
+      const renderer = sigmaRef.current;
+      const graph = graphRef.current;
+      if (!renderer || !graph || graph.order === 0) return;
+      positions.current.clear();
+      renderer.setCustomBBox(null);
+      const list = nodesRef.current;
+      list.forEach((node, index) => {
+        if (!graph.hasNode(node.id)) return;
+        const at = seedPosition(
+          node.id,
+          index,
+          list.length,
+          edgesRef.current,
+          positions.current,
+          (point) => renderer.graphToViewport(point),
+          (point) => renderer.viewportToGraph(point),
+        );
+        graph.setNodeAttribute(node.id, "x", at.x);
+        graph.setNodeAttribute(node.id, "y", at.y);
+        positions.current.set(node.id, at);
+      });
+      pendingLock.current = graph.order > 0;
+      renderer.refresh();
+    },
     reset() {
       const renderer = sigmaRef.current;
       if (!renderer) return;
@@ -496,25 +549,6 @@ export const SigmaStage = forwardRef<
       graph.dropNode(id);
       positions.current.delete(id);
     }
-    const besideParent = (id: string) => {
-      const edge = edges.find((item) => item.target === id);
-      if (!edge) return;
-      const parent = positions.current.get(edge.source);
-      if (!parent) return;
-      const siblings = edges.filter((item) => item.source === edge.source);
-      const index = Math.max(
-        siblings.findIndex((item) => item.target === id),
-        0,
-      );
-      const offset = spiralPoint(index, 28);
-      const at = renderer.graphToViewport(parent);
-      const next = renderer.viewportToGraph({
-        x: at.x + offset.x,
-        y: at.y + offset.y,
-      });
-      if (!Number.isFinite(next.x) || !Number.isFinite(next.y)) return;
-      return next;
-    };
     for (const node of nodes) {
       if (!graph.hasNode(node.id)) continue;
       const current = graph.getNodeAttributes(node.id) as {
@@ -533,7 +567,17 @@ export const SigmaStage = forwardRef<
     nodes.forEach((node, index) => {
       if (graph.hasNode(node.id)) return;
       const known = positions.current.get(node.id);
-      const at = known || besideParent(node.id) || place(index, nodes.length);
+      const at =
+        known ||
+        seedPosition(
+          node.id,
+          index,
+          nodes.length,
+          edges,
+          positions.current,
+          (point) => renderer.graphToViewport(point),
+          (point) => renderer.viewportToGraph(point),
+        );
       positions.current.set(node.id, at);
       const selected = selections.includes(node.id);
       graph.addNode(node.id, {

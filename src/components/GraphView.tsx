@@ -135,6 +135,9 @@ const GraphViewBody = () => {
             onEntityAdd={session.onEntityAdd}
             onClearViewport={session.onClearViewport}
             canClear={session.nodes.length > 0}
+            canRemoveSelected={session.selections.length > 0}
+            onRemoveSelected={session.onRemoveSelected}
+            onRemoveSelectedSubordinates={session.onRemoveSelectedSubordinates}
             canUpdate={
               session.nodes.length > 0 && !session.updating && !discoveryRun
             }
@@ -145,6 +148,7 @@ const GraphViewBody = () => {
             onArrange={session.arrangeNodes}
             onShrink={session.shrinkNodes}
             onLayout={session.layoutNodes}
+            onResetArrangement={session.resetArrangement}
             onCenter={session.centerView}
             engine={session.engine}
             onEngineChange={session.setEngine}

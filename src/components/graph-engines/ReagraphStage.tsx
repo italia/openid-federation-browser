@@ -41,6 +41,12 @@ type SceneFrame = {
 
 type HeldPosition = { x: number; y: number; z: number; r: number };
 
+// Reagraph treats z = 0 as missing (`position.z || 1`) and the force layout
+// gives every node its own depth. Spacing in screen pixels and writing each
+// node back onto its own depth makes the next click a different move.
+const PLANE_Z = 1;
+const MESH_RADIUS = 7;
+
 type NodeClick = {
   nativeEvent?: Event & { clientX?: number; clientY?: number };
 };
@@ -188,6 +194,9 @@ export const ReagraphStage = forwardRef<
   const [lost, setLost] = useState(false);
   const placed = useRef(new Map<string, { x: number; y: number; z: number }>());
   const livePositions = useRef(new Map<string, HeldPosition>());
+  // False while a commit is waiting for the scene to catch up, so a stale
+  // render cannot write the previous coordinates back over the pin.
+  const acceptLive = useRef(true);
   const fitAfterPlace = useRef(false);
   const [placedEpoch, setPlacedEpoch] = useState(0);
   const layoutOverrides = useMemo(
@@ -204,24 +213,28 @@ export const ReagraphStage = forwardRef<
                 const parent = edge
                   ? placed.current.get(edge.source)
                   : undefined;
-                if (edge && parent) {
-                  const siblings = edgesRef.current.filter(
-                    (item) => item.source === edge.source,
-                  );
-                  const index = Math.max(
-                    siblings.findIndex((item) => item.target === id),
-                    0,
-                  );
-                  const offset = spiralPoint(index, 18);
-                  at = {
-                    x: parent.x + offset.x,
-                    y: parent.y + offset.y,
-                    z: parent.z || 1,
-                  };
-                  placed.current.set(id, at);
-                }
+                const siblings = edge
+                  ? edgesRef.current.filter(
+                      (item) => item.source === edge.source,
+                    )
+                  : [];
+                const index = edge
+                  ? Math.max(
+                      siblings.findIndex((item) => item.target === id),
+                      0,
+                    )
+                  : placed.current.size;
+                const offset = spiralPoint(index, MESH_RADIUS * 2 + 8);
+                at = parent
+                  ? {
+                      x: parent.x + offset.x,
+                      y: parent.y + offset.y,
+                      z: PLANE_Z,
+                    }
+                  : { x: offset.x, y: offset.y, z: PLANE_Z };
+                placed.current.set(id, at);
               }
-              return at ? { x: at.x, y: at.y, z: at.z || 1 } : undefined;
+              return { x: at.x, y: at.y, z: at.z || PLANE_Z };
             },
           },
     [placedEpoch],
@@ -291,18 +304,31 @@ export const ReagraphStage = forwardRef<
   ) => {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     const previous = livePositions.current.get(id);
-    livePositions.current.set(id, {
+    const next = {
       x,
       y,
-      z: Number.isFinite(z) ? z : 1,
-      r: r > 0 ? r : (previous?.r ?? 7),
-    });
+      z: Number.isFinite(z) ? z : PLANE_Z,
+      r: r > 0 ? r : (previous?.r ?? MESH_RADIUS),
+    };
+    const pinned = placed.current.get(id);
+    const caughtUp =
+      !!pinned &&
+      Math.hypot(pinned.x - x, pinned.y - y) < 0.05 &&
+      Math.abs((pinned.z || PLANE_Z) - next.z) < 0.05;
+    if (pinned && !acceptLive.current) {
+      if (caughtUp) acceptLive.current = true;
+      else return;
+    }
+    livePositions.current.set(id, next);
+    if (pinned && acceptLive.current && !caughtUp)
+      placed.current.set(id, { x, y, z: next.z });
   };
 
   const publishPositions = (
     next: Map<string, { x: number; y: number; z: number }>,
     fit: boolean,
   ) => {
+    acceptLive.current = false;
     placed.current = next;
     for (const [id, at] of next) {
       const previous = livePositions.current.get(id);
@@ -310,7 +336,7 @@ export const ReagraphStage = forwardRef<
         x: at.x,
         y: at.y,
         z: at.z,
-        r: previous?.r ?? 7,
+        r: previous?.r ?? MESH_RADIUS,
       });
     }
     fitAfterPlace.current = fit;
@@ -340,71 +366,108 @@ export const ReagraphStage = forwardRef<
       for (const id of ids) {
         const at = livePositions.current.get(id);
         if (!at) return;
-        const screen = nodeScreen(frame, at);
-        if (!screen) return;
-        points.push({ id, ...screen });
+        const center = nodeScreen(frame, at);
+        if (!center) return;
+        // Radius as it will look once the node sits on the shared plane,
+        // so the gap we ask for is the gap the next click will measure.
+        const radius = nodeScreen(frame, {
+          x: 0,
+          y: 0,
+          z: PLANE_Z,
+          r: at.r > 0 ? at.r : MESH_RADIUS,
+        });
+        points.push({
+          id,
+          x: center.x,
+          y: center.y,
+          r: Math.max(radius?.r ?? center.r, 1),
+        });
       }
       return points;
     };
 
+    const whenPlotted = (
+      run: (
+        frame: SceneFrame,
+        points: { id: string; x: number; y: number; r: number }[],
+      ) => void,
+    ) => {
+      const attempt = (left: number) => {
+        const canvas = canvasRef.current;
+        const scene = canvas ? sceneFrame(canvas) : undefined;
+        const points = scene ? scenePoints(scene) : undefined;
+        if (scene && points && points.length > 0) {
+          run(scene, points);
+          return;
+        }
+        if (left <= 0) return;
+        window.clearTimeout(later.current);
+        later.current = window.setTimeout(() => attempt(left - 1), 100);
+      };
+      attempt(15);
+    };
+
     const commitScenePoints = (
       frame: SceneFrame,
-      points: { id: string; x: number; y: number }[],
-      fit: boolean,
+      before: { id: string; x: number; y: number }[],
+      after: { id: string; x: number; y: number }[],
     ) => {
+      let moved = 0;
+      for (let index = 0; index < after.length; index += 1) {
+        const from = before.at(index);
+        const to = after.at(index);
+        if (!from || !to) continue;
+        moved = Math.max(moved, Math.hypot(to.x - from.x, to.y - from.y));
+      }
+      if (moved < 0.5) return;
       const next = new Map(placed.current);
-      for (const point of points) {
-        const current = livePositions.current.get(point.id);
-        const z = current?.z ?? 1;
+      for (const point of after) {
         const world = screenToPlane(
           frame.camera,
           point.x,
           point.y,
           frame.width,
           frame.height,
-          z,
+          PLANE_Z,
         );
         if (!world) return;
-        next.set(point.id, { x: world.x, y: world.y, z });
-        if (!frame.graph.hasNode(point.id)) continue;
-        frame.graph.mergeNodeAttributes(point.id, {
-          x: world.x,
-          y: world.y,
-          fx: world.x,
-          fy: world.y,
-        });
+        next.set(point.id, { x: world.x, y: world.y, z: PLANE_Z });
       }
-      // The force layout ignores graphology x/y. The scene reads this map.
-      publishPositions(next, fit);
+      publishPositions(next, false);
     };
 
     return {
       arrange(gapPx: number) {
-        whenSceneReady((frame) => {
-          const points = scenePoints(frame);
-          if (!points || points.length === 0) return;
-          commitScenePoints(frame, separatePoints(points, gapPx), false);
+        whenPlotted((frame, points) => {
+          commitScenePoints(frame, points, separatePoints(points, gapPx));
         });
       },
       shrink(gapPx: number) {
-        whenSceneReady((frame) => {
-          const points = scenePoints(frame);
-          if (!points || points.length === 0) return;
-          commitScenePoints(frame, shrinkPoints(points, gapPx), false);
+        whenPlotted((frame, points) => {
+          commitScenePoints(frame, points, shrinkPoints(points, gapPx));
         });
       },
       arrangeLayout(kind: LayoutKind, gapPx: number) {
-        whenSceneReady(({ graph }) => {
-          const meshRadius = 7;
+        whenPlotted((frame) => {
+          const screenRadius = (worldR: number) => {
+            const screen = nodeScreen(frame, {
+              x: 0,
+              y: 0,
+              z: PLANE_Z,
+              r: worldR,
+            });
+            return Math.max(screen?.r ?? 8, 1);
+          };
           const laid = layoutPoints(
             nodesRef.current.map((node) => ({
               id: node.id,
-              // Sphere scale in this scene, not the pixel radius used by sigma.
-              r: node.collapsedChildren ? 14 : meshRadius,
+              r: screenRadius(
+                livePositions.current.get(node.id)?.r || MESH_RADIUS,
+              ),
             })),
             edgesRef.current,
             kind,
-            gapPx * (meshRadius / 8),
+            gapPx,
           );
           if (laid.length === 0) return;
           let minX = Infinity;
@@ -421,15 +484,28 @@ export const ReagraphStage = forwardRef<
           const cy = (minY + maxY) / 2;
           const next = new Map<string, { x: number; y: number; z: number }>();
           for (const point of laid) {
-            // Layout y grows downward. This scene's y grows upward.
-            const x = point.x - cx;
-            const y = -(point.y - cy);
-            next.set(point.id, { x, y, z: 1 });
-            if (!graph.hasNode(point.id)) continue;
-            graph.mergeNodeAttributes(point.id, { x, y, fx: x, fy: y });
+            const world = screenToPlane(
+              frame.camera,
+              point.x - cx + frame.width / 2,
+              point.y - cy + frame.height / 2,
+              frame.width,
+              frame.height,
+              PLANE_Z,
+            );
+            if (!world) return;
+            next.set(point.id, { x: world.x, y: world.y, z: PLANE_Z });
           }
-          publishPositions(next, true);
+          publishPositions(next, false);
         });
+      },
+      resetArrangement() {
+        window.clearTimeout(later.current);
+        placed.current = new Map();
+        livePositions.current = new Map();
+        fitAfterPlace.current = false;
+        acceptLive.current = true;
+        setPlacedEpoch(0);
+        setEpoch((value) => value + 1);
       },
       center() {
         whenSceneReady(() => {
@@ -467,6 +543,7 @@ export const ReagraphStage = forwardRef<
           selections={selections}
           actives={actives}
           labelType="auto"
+          layoutType={placedEpoch === 0 ? "forceDirected2d" : "custom"}
           layoutOverrides={
             layoutOverrides as unknown as React.ComponentProps<
               typeof GraphCanvas

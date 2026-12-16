@@ -136,6 +136,8 @@
   "clear_viewport_title": "Pulisci vista",
   "clear_viewport_message": "Ogni entità verrà rimossa dalla vista corrente. I backup salvati restano disponibili.",
   "clear_viewport_confirm": "Pulisci",
+  "remove_selected_nodes": "Rimuovi nodi selezionati",
+  "remove_selected_nodes_subordinates": "Rimuovi nodi selezionati e subordinate",
   "add_entity_label": "Aggiungi un'entità",
   "add": "Aggiungi",
   "from_file": "Da file",
@@ -210,5 +212,9 @@
   "layout_tree_down": "Albero dall'alto",
   "layout_tree_up": "Albero dal basso",
   "layout_apply": "Disponi",
-  "view_engine": "Motore della vista"
+  "reset_arrangement": "Azzera disposizione",
+  "view_engine": "Motore della vista",
+  "viewport_commands": "Comandi della vista",
+  "collapse_viewport_commands": "Comprimi i comandi della vista",
+  "expand_viewport_commands": "Espandi i comandi della vista"
 }

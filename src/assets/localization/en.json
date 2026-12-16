@@ -136,6 +136,8 @@
   "clear_viewport_title": "Clear view",
   "clear_viewport_message": "Every entity will be removed from the current view. Saved backups are kept.",
   "clear_viewport_confirm": "Clear",
+  "remove_selected_nodes": "Remove selected node(s)",
+  "remove_selected_nodes_subordinates": "Remove selected node(s) and subordinates",
   "add_entity_label": "Add an entity",
   "add": "Add",
   "from_file": "From file",
@@ -210,5 +212,9 @@
   "layout_tree_down": "Tree top-down",
   "layout_tree_up": "Tree bottom-up",
   "layout_apply": "Arrange",
-  "view_engine": "View engine"
+  "reset_arrangement": "Reset arrangement",
+  "view_engine": "View engine",
+  "viewport_commands": "View commands",
+  "collapse_viewport_commands": "Collapse view commands",
+  "expand_viewport_commands": "Expand view commands"
 }

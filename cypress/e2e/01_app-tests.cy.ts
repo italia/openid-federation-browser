@@ -83,6 +83,7 @@ describe("Openid Federation Browser spec", () => {
     cy.get('[data-testid="shrink-nodes-button"]').should("exist");
     cy.get('[data-testid="layout-kind-select"]').should("exist");
     cy.get('[data-testid="layout-apply-button"]').should("exist");
+    cy.get('[data-testid="reset-arrangement-button"]').should("exist");
     cy.get('[data-testid="center-view-button"]').should("exist");
 
     installFederationIntercept(fixtures);
@@ -292,7 +293,6 @@ describe("Openid Federation Browser spec", () => {
 
     cy.get('[data-testid="restore-session-link"]').should("be.visible").click();
     cy.get('[data-testid="restore-upload-button"]').should("be.disabled");
-    cy.get('[data-testid="from-previous-tab"]').click();
     cy.get('[data-testid="session-name"]').should("contain", "Cypress view");
     cy.get('[data-testid="restore-session-button"]')
       .should("contain", "Restore")

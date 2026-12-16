@@ -43,6 +43,7 @@ import {
   linkDiscovery,
   removeEntities as _removeEntities,
   statementFill,
+  subordinateClosure,
 } from "../lib/graph-data/utils";
 import {
   cleanEntityID,
@@ -98,6 +99,7 @@ export interface GraphSessionValue {
   arrangeNodes: () => void;
   shrinkNodes: () => void;
   layoutNodes: (kind: LayoutKind) => void;
+  resetArrangement: () => void;
   centerView: () => void;
   engine: ViewEngineId;
   setEngine: (engine: ViewEngineId) => void;
@@ -147,6 +149,8 @@ export interface GraphSessionValue {
   toggleNodeSelection: (nodeId: string) => void;
   clearSelection: () => void;
   onClearViewport: () => void;
+  onRemoveSelected: () => void;
+  onRemoveSelectedSubordinates: () => void;
   clearViewport: () => void;
   updating: boolean;
   onUpdateFederation: () => void;
@@ -169,6 +173,11 @@ const sameIds = (left: readonly string[], right: readonly string[]) => {
   if (left.length !== right.length) return false;
   const seen = new Set(right);
   return left.every((id) => seen.has(id));
+};
+
+const withoutIds = (current: string[], removed: Set<string>) => {
+  const next = current.filter((id) => !removed.has(cleanEntityID(id)));
+  return next.length === current.length ? current : next;
 };
 
 const discoverInto = async (target: DiscoveryTarget, graph: Graph) => {
@@ -242,6 +251,7 @@ export const GraphSessionProvider = ({
   >(undefined);
   const menuRef = useRef(currentContextMenu);
   menuRef.current = currentContextMenu;
+  const afterRemoveRef = useRef<(ids: string[]) => void>(() => undefined);
   const [errorModalText, setErrorModalText] = useState(new Error());
   const [errorDetails, setErrorDetails] = useState<string[] | undefined>(
     undefined,
@@ -487,7 +497,10 @@ export const GraphSessionProvider = ({
   };
 
   const onNodesRemove = (entities: string[]) => {
-    updateGraph(_removeEntities(liveRef.current.graph, entities));
+    const ids = entities.filter((id) => id);
+    if (ids.length === 0) return;
+    updateGraph(_removeEntities(liveRef.current.graph, ids));
+    afterRemoveRef.current(ids);
   };
 
   const onModalError: ModalErrorHandler = (details, logged) => {
@@ -987,6 +1000,44 @@ export const GraphSessionProvider = ({
     setSidebarVisible(false);
     setFilterReveal([]);
     dismissInspection();
+  };
+
+  afterRemoveRef.current = (ids: string[]) => {
+    const removed = new Set(ids.map((id) => cleanEntityID(id)));
+    setSelections((current) => withoutIds(current, removed));
+    setActives((current) => withoutIds(current, removed));
+    setExpanded((current) => withoutIds(current, removed));
+    setPinnedReveal((current) => withoutIds(current, removed));
+    setFilterReveal((current) => withoutIds(current, removed));
+    queueRef.current = queueRef.current.filter(
+      (id) => !removed.has(cleanEntityID(id)),
+    );
+    for (const id of ids) liveRef.current.forgetQueued(id);
+    for (const key of [...discoveryOrigins.current.keys()]) {
+      if (removed.has(cleanEntityID(key))) discoveryOrigins.current.delete(key);
+    }
+    for (const key of [...descendIds.current]) {
+      if (removed.has(key)) descendIds.current.delete(key);
+    }
+
+    const menu = menuRef.current;
+    if (!menu) return;
+    const incident =
+      removed.has(cleanEntityID(menu.id)) ||
+      (isEdge(menu) &&
+        (removed.has(cleanEntityID((menu as GraphEdge).source)) ||
+          removed.has(cleanEntityID((menu as GraphEdge).target))));
+    if (incident) closeSidebar();
+  };
+
+  const onRemoveSelected = () => {
+    if (selections.length === 0) return;
+    onNodesRemove(selections);
+  };
+
+  const onRemoveSelectedSubordinates = () => {
+    if (selections.length === 0) return;
+    onNodesRemove(subordinateClosure(liveRef.current.graph, selections));
   };
 
   const clearViewport = () => {
@@ -1549,6 +1600,10 @@ export const GraphSessionProvider = ({
     shrinkNodes: () => viewportRef.current?.shrink(gapRef.current),
     layoutNodes: (kind: LayoutKind) =>
       viewportRef.current?.arrangeLayout(kind, gapRef.current),
+    resetArrangement: () => {
+      viewportRef.current?.resetArrangement();
+      scheduleArrange();
+    },
     centerView: () => viewportRef.current?.center(),
     engine,
     setEngine: (next: ViewEngineId) => {
@@ -1672,6 +1727,8 @@ export const GraphSessionProvider = ({
     toggleNodeSelection,
     clearSelection,
     onClearViewport,
+    onRemoveSelected,
+    onRemoveSelectedSubordinates,
     clearViewport,
     updating,
     onUpdateFederation: () => {

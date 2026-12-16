@@ -5,7 +5,7 @@ import { InfoView } from "../atoms/InfoView";
 import { GraphNode } from "../lib/graph-data/types";
 import { PaginatedListAtom } from "../atoms/PaginatedList";
 import { EntityItemsView, EntityListActions } from "./EntityItemRender";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_ENTITY_CONFIGURATION_SCHEMA,
   entityConfigurationSchemaOptions,
@@ -173,14 +173,15 @@ export const NodeMenuAtom = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [toDiscoverList]);
 
-  useEffect(() => {
-    setImmDependants(
-      filterDiscovered
-        ? data.info.immDependants.filter((dep) => !isDiscovered(dep))
-        : data.info.immDependants,
-    );
+  const discoveredKey = (data.info.immDependants || [])
+    .map((dep) => (isDiscovered(dep) ? "1" : "0"))
+    .join("");
+  const subordinateItems = useMemo(() => {
+    const source = immDependants || [];
+    if (!filterDiscovered) return source;
+    return source.filter((dep) => !isDiscovered(dep));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filterDiscovered]);
+  }, [immDependants, filterDiscovered, discoveredKey]);
 
   useEffect(() => () => onRevealFiltered([]), [onRevealFiltered]);
 
@@ -279,7 +280,7 @@ export const NodeMenuAtom = ({
                 }
               />
             )}
-          {immDependants.length > 0 && (
+          {(data.info.immDependants?.length ?? 0) > 0 && (
             <AccordionAtom
               accordinId="immediate-subordinates-list"
               labelId="subordinate_list"
@@ -295,9 +296,12 @@ export const NodeMenuAtom = ({
                         <input
                           type="checkbox"
                           id="filteredToggle"
-                          onChange={() =>
-                            setFilterDiscovered(!filterDiscovered)
-                          }
+                          checked={filterDiscovered}
+                          onChange={() => {
+                            if (filterDiscovered)
+                              setImmDependants(data.info.immDependants || []);
+                            setFilterDiscovered(!filterDiscovered);
+                          }}
                         />
                         <span className="lever"></span>
                       </label>
@@ -344,7 +348,7 @@ export const NodeMenuAtom = ({
                     onEdgeAdd={onEdgeAdd}
                   >
                     <PaginatedListAtom
-                      items={immDependants}
+                      items={subordinateItems}
                       itemsPerPage={5}
                       ItemsRenderer={EntityItemsView}
                       filterFn={immediateFilter}

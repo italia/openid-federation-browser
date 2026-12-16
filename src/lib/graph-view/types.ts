@@ -38,6 +38,8 @@ export interface GraphViewportHandle {
   arrange: (gapPx: number) => void;
   shrink: (gapPx: number) => void;
   arrangeLayout: (kind: LayoutKind, gapPx: number) => void;
+  /** Drop pinned positions and lay the nodes out as they were on first load. */
+  resetArrangement: () => void;
   center: () => void;
   exportImage: () => string | undefined;
   reset: () => void;

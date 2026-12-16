@@ -67,6 +67,41 @@
   z-index: 2;
 }
 
+.inlineSubmit .inlineFile {
+  flex: 1 1 auto;
+  width: 1%;
+  min-width: 0;
+  height: 2.5rem;
+  padding: 0 0.75rem !important;
+  font-size: 1rem;
+  line-height: 2.5rem;
+  color: #1a1a1a;
+  background-color: #fff;
+  border: none;
+  border-bottom: 1px solid hsl(210, 17%, 44%);
+  border-radius: 0 !important;
+  box-shadow: none;
+  outline: 0;
+}
+
+.inlineSubmit .inlineFile:focus {
+  position: relative;
+  z-index: 3;
+  border-bottom-color: #0066cc;
+}
+
+.inlineSubmit .inlineFile::file-selector-button {
+  height: 2.5rem;
+  margin: 0 0.75rem 0 -0.75rem;
+  padding: 0 0.75rem 0 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1;
+}
+
 .readOnlyTextArea {
   overflow-y: scroll;
   resize: none;

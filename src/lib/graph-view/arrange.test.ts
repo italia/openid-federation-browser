@@ -29,6 +29,29 @@ describe("separatePoints", () => {
     const [a, b] = separated;
     expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeGreaterThanOrEqual(8 + 8 + 24);
   });
+
+  it("unpacks stacked points and then leaves them where they are", () => {
+    const stacked = Array.from({ length: 8 }, (_, index) => ({
+      id: `n${index}`,
+      x: 0,
+      y: 0,
+      r: 4,
+    }));
+    const once = separatePoints(stacked, 10);
+    const twice = separatePoints(once, 10);
+    for (let i = 0; i < once.length; i += 1) {
+      for (let j = i + 1; j < once.length; j += 1) {
+        const left = once.at(i);
+        const right = once.at(j);
+        if (!left || !right) continue;
+        expect(
+          Math.hypot(right.x - left.x, right.y - left.y),
+        ).toBeGreaterThanOrEqual(4 + 4 + 10 - 0.5);
+      }
+      expect(twice.at(i)?.x).toBeCloseTo(once.at(i)?.x ?? 0);
+      expect(twice.at(i)?.y).toBeCloseTo(once.at(i)?.y ?? 0);
+    }
+  });
 });
 
 describe("shrinkPoints", () => {
@@ -56,6 +79,22 @@ describe("shrinkPoints", () => {
       expect(
         Math.hypot(right.x - left.x, right.y - left.y),
       ).toBeGreaterThanOrEqual(8 + 8 + 24 - 0.5);
+    }
+  });
+
+  it("does not move a group that is already packed to the gap", () => {
+    const packed = shrinkPoints(
+      [
+        { id: "a", x: 0, y: 0, r: 8 },
+        { id: "b", x: 400, y: 0, r: 8 },
+        { id: "c", x: 0, y: 400, r: 8 },
+      ],
+      24,
+    );
+    const again = shrinkPoints(packed, 24);
+    for (let index = 0; index < packed.length; index += 1) {
+      expect(again.at(index)?.x).toBeCloseTo(packed.at(index)?.x ?? 0);
+      expect(again.at(index)?.y).toBeCloseTo(packed.at(index)?.y ?? 0);
     }
   });
 });
