@@ -133,6 +133,8 @@
   "memory_pressure_message": "Primary memory keeps growing. Block discovery and release it so the browser stays open.",
   "memory_pressure_block": "Block",
   "memory_pressure_continue": "Continue",
+  "memory_pressure_unlock": "Don't pause discovery",
+  "error_console_memory_unlock": "Don't pause discovery when memory is high",
   "webgl_lost": "The graphics context was released so the browser would stay open.",
   "reload_view": "Reload the view",
   "trust_marks_listing_endpoint": "Trust Marks listing endpoint",

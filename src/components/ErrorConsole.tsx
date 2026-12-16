@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { ErrorSource, LoggedError } from "../lib/errors";
 import { useErrorLog } from "../lib/errorLog";
+import { useMemoryUnlock } from "../lib/memoryUnlock";
 import styles from "../css/ErrorConsole.module.css";
 
 const sourceLabelId = (source: ErrorSource) => {
@@ -25,6 +26,8 @@ export const ErrorConsole = () => {
   const intl = useIntl();
   const { errors, clear, dialogSuppressed, setDialogSuppressed } =
     useErrorLog();
+  const { unlocked: memoryUnlocked, setUnlocked: setMemoryUnlocked } =
+    useMemoryUnlock();
   const [query, setQuery] = useState("");
   const normalizedQuery = query.trim().toLowerCase();
   const visible = normalizedQuery
@@ -82,6 +85,22 @@ export const ErrorConsole = () => {
               htmlFor="error-console-suppress"
             >
               <FormattedMessage id="error_console_suppress" />
+            </label>
+          </div>
+          <div className="form-check mb-0">
+            <input
+              id="error-console-memory-unlock"
+              className="form-check-input"
+              type="checkbox"
+              checked={memoryUnlocked}
+              onChange={(event) => setMemoryUnlocked(event.target.checked)}
+              data-testid="error-console-memory-unlock"
+            />
+            <label
+              className="form-check-label"
+              htmlFor="error-console-memory-unlock"
+            >
+              <FormattedMessage id="error_console_memory_unlock" />
             </label>
           </div>
           <button

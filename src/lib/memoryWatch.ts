@@ -47,7 +47,17 @@ export const watchAction = (
   return releasedForGrowth ? "dialog" : "release";
 };
 
-export const mayEnqueueDiscovery = (blocked: boolean): boolean => !blocked;
+/** A paused or blocked run stays held until the user unlocks discovery. */
+export const discoveryHeld = (
+  blocked: boolean,
+  paused: boolean,
+  unlocked: boolean,
+): boolean => !unlocked && (blocked || paused);
+
+export const mayEnqueueDiscovery = (
+  blocked: boolean,
+  unlocked = false,
+): boolean => !discoveryHeld(blocked, false, unlocked);
 
 export const readHeap = (): Pick<MemorySample, "heapUsed" | "heapLimit"> => {
   const memory = (

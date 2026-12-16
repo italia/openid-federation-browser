@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  discoveryHeld,
   mayEnqueueDiscovery,
   MemorySample,
   PRIMARY_BYTE_LIMIT,
@@ -40,5 +41,18 @@ describe("mayEnqueueDiscovery", () => {
   it("refuses discovery while memory use is blocked", () => {
     expect(mayEnqueueDiscovery(true)).toBe(false);
     expect(mayEnqueueDiscovery(false)).toBe(true);
+  });
+
+  it("allows discovery when the user unlocked it", () => {
+    expect(mayEnqueueDiscovery(true, true)).toBe(true);
+  });
+});
+
+describe("discoveryHeld", () => {
+  it("keeps a paused run held until discovery is unlocked", () => {
+    expect(discoveryHeld(false, true, false)).toBe(true);
+    expect(discoveryHeld(true, true, false)).toBe(true);
+    expect(discoveryHeld(false, false, false)).toBe(false);
+    expect(discoveryHeld(true, true, true)).toBe(false);
   });
 });

@@ -133,6 +133,8 @@
   "memory_pressure_message": "La memoria primaria continua a crescere. Blocca la discovery e liberala per non far chiudere il browser.",
   "memory_pressure_block": "Blocca",
   "memory_pressure_continue": "Continua",
+  "memory_pressure_unlock": "Non mettere in pausa la discovery",
+  "error_console_memory_unlock": "Non mettere in pausa la discovery quando la memoria è alta",
   "webgl_lost": "Il contesto grafico è stato rilasciato per non far chiudere il browser.",
   "reload_view": "Ricarica la vista",
   "trust_marks_listing_endpoint": "Endpoint di elenco dei Trust Mark",

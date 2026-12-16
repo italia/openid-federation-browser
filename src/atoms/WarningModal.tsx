@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { FormattedMessage } from "react-intl";
 import style from "../css/ContextMenu.module.css";
@@ -15,8 +15,10 @@ export interface WarningModalProps {
   onAccept?: () => void;
   onDismiss?: () => void;
   suppressLabelID?: string;
+  suppressTestId?: string;
   suppressed?: boolean;
   onSuppressChange?: (checked: boolean) => void;
+  onHide?: () => void;
 }
 
 export const WarningModalAtom = ({
@@ -30,9 +32,20 @@ export const WarningModalAtom = ({
   onAccept,
   onDismiss,
   suppressLabelID,
+  suppressTestId = "error-modal-suppress",
   suppressed = false,
   onSuppressChange,
+  onHide,
 }: WarningModalProps) => {
+  useEffect(() => {
+    if (!onHide) return;
+    const node = document.getElementById(modalID);
+    if (!node) return;
+    const handleHide = () => onHide();
+    node.addEventListener("hidden.bs.modal", handleHide);
+    return () => node.removeEventListener("hidden.bs.modal", handleHide);
+  }, [modalID, onHide]);
+
   return createPortal(
     <div
       className="modal"
@@ -99,7 +112,7 @@ export const WarningModalAtom = ({
                   id={`${modalID}-suppress`}
                   checked={suppressed}
                   onChange={(event) => onSuppressChange?.(event.target.checked)}
-                  data-testid="error-modal-suppress"
+                  data-testid={suppressTestId}
                 />
                 <span>
                   <FormattedMessage id={suppressLabelID} />

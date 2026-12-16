@@ -45,12 +45,14 @@ import { loggedFromThrown, ModalErrorHandler } from "../lib/errors";
 import { useErrorLog } from "../lib/errorLog";
 import { entityStore } from "../lib/entity-store";
 import {
+  discoveryHeld,
   mayEnqueueDiscovery,
   MEMORY_SAMPLE_MS,
   MemorySample,
   readHeap,
   watchAction,
 } from "../lib/memoryWatch";
+import { useMemoryUnlock } from "../lib/memoryUnlock";
 import { discoveryCounts } from "../lib/discoveryCounts";
 import { useDiscoveryProgress } from "../lib/discoveryProgress";
 import { refreshPageMeter, setLoadedEntities } from "../lib/pageMeter";
@@ -104,6 +106,7 @@ export interface GraphSessionValue {
   closeSidebar: () => void;
   blockMemoryUse: () => void;
   resumeMemoryUse: () => void;
+  consumeMemoryBlock: () => boolean;
   onSessionSave: () => void;
   onEntityAdd: () => void;
   onExport: () => void;
@@ -232,6 +235,7 @@ export const GraphSessionProvider = ({
   const graphGeneration = useRef(0);
   const memoryBlockedRef = useRef(false);
   const memoryPausedRef = useRef(false);
+  const memoryBlockClose = useRef(false);
   const memoryHistory = useRef<MemorySample[]>([]);
   const growthReleased = useRef(false);
   const memoryDialogSettled = useRef(false);
@@ -251,6 +255,10 @@ export const GraphSessionProvider = ({
   // fetch that cancels this one before the payload is stored.
   const pendingInspection = useRef<string | null>(null);
   const { record, recordLines, dialogSuppressed } = useErrorLog();
+  const { unlocked: memoryUnlocked, setUnlocked: setMemoryUnlocked } =
+    useMemoryUnlock();
+  const memoryUnlockedRef = useRef(memoryUnlocked);
+  memoryUnlockedRef.current = memoryUnlocked;
   const dialogSuppressedRef = useRef(dialogSuppressed);
   dialogSuppressedRef.current = dialogSuppressed;
 
@@ -498,7 +506,9 @@ export const GraphSessionProvider = ({
   };
 
   const enqueueDiscovery = (ids: string[]) => {
-    if (!mayEnqueueDiscovery(memoryBlockedRef.current)) {
+    if (
+      !mayEnqueueDiscovery(memoryBlockedRef.current, memoryUnlockedRef.current)
+    ) {
       memoryPausedRef.current = true;
       if (!isModalShowed("memory-pressure-modal"))
         showModal("memory-pressure-modal");
@@ -1070,7 +1080,14 @@ export const GraphSessionProvider = ({
   };
 
   useEffect(() => {
-    if (memoryBlockedRef.current || memoryPausedRef.current) return;
+    if (
+      discoveryHeld(
+        memoryBlockedRef.current,
+        memoryPausedRef.current,
+        memoryUnlockedRef.current,
+      )
+    )
+      return;
     if (queueRef.current.length === 0 && activeWorkersRef.current === 0) {
       pumpGraphRef.current = undefined;
       return;
@@ -1144,6 +1161,7 @@ export const GraphSessionProvider = ({
           memoryDialogSettled.current = false;
           return;
         }
+        if (memoryUnlockedRef.current) return;
         if (memoryDialogSettled.current) return;
         memoryDialogSettled.current = true;
         memoryPausedRef.current = true;
@@ -1156,6 +1174,15 @@ export const GraphSessionProvider = ({
     const timer = window.setInterval(tick, MEMORY_SAMPLE_MS);
     return () => window.clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    if (!memoryUnlocked) return;
+    memoryBlockedRef.current = false;
+    memoryPausedRef.current = false;
+    growthReleased.current = false;
+    memoryDialogSettled.current = false;
+    setMemoryGate((gate) => gate + 1);
+  }, [memoryUnlocked]);
 
   const revealed = useMemo(() => {
     const ids = new Set<string>();
@@ -1209,8 +1236,11 @@ export const GraphSessionProvider = ({
     setActives,
     closeSidebar,
     blockMemoryUse: () => {
+      memoryBlockClose.current = true;
+      memoryDialogSettled.current = true;
       memoryBlockedRef.current = true;
       memoryPausedRef.current = true;
+      setMemoryUnlocked(false);
       stopDiscoveryRef.current();
       entityStore.releaseUnpinned();
     },
@@ -1219,6 +1249,11 @@ export const GraphSessionProvider = ({
       memoryPausedRef.current = false;
       growthReleased.current = false;
       setMemoryGate((gate) => gate + 1);
+    },
+    consumeMemoryBlock: () => {
+      const blocking = memoryBlockClose.current;
+      memoryBlockClose.current = false;
+      return blocking;
     },
     onSessionSave,
     onEntityAdd,

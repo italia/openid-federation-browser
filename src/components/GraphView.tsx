@@ -10,6 +10,7 @@ import { GraphSessionProvider, useGraphSession } from "./GraphSession";
 import { GraphStage } from "./graph-engines/GraphStage";
 import { GraphViewportHandle } from "../lib/graph-view/types";
 import { useErrorLog } from "../lib/errorLog";
+import { useMemoryUnlock } from "../lib/memoryUnlock";
 import { limitVisible, nodeBudget } from "../lib/graph-view/budget";
 import {
   clusteringActive,
@@ -20,6 +21,8 @@ import {
 const GraphViewBody = () => {
   const session = useGraphSession();
   const { dialogSuppressed, setDialogSuppressed } = useErrorLog();
+  const { unlocked: memoryUnlocked, setUnlocked: setMemoryUnlocked } =
+    useMemoryUnlock();
   const clickTimer = useRef<number | undefined>(undefined);
   const clusters = useMemo(
     () => clusteringActive(session.nodes, session.edges),
@@ -56,6 +59,14 @@ const GraphViewBody = () => {
         acceptActionID="memory_pressure_block"
         onAccept={session.blockMemoryUse}
         onDismiss={session.resumeMemoryUse}
+        suppressLabelID="memory_pressure_unlock"
+        suppressTestId="memory-pressure-unlock"
+        suppressed={memoryUnlocked}
+        onSuppressChange={setMemoryUnlocked}
+        onHide={() => {
+          if (session.consumeMemoryBlock()) return;
+          session.resumeMemoryUse();
+        }}
       />
       <WarningModalAtom
         modalID="error-modal"

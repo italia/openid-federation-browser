@@ -18,6 +18,7 @@ import { GraphView } from "./components/GraphView";
 import { ErrorConsole } from "./components/ErrorConsole";
 import { LocaleProvider } from "./lib/locale";
 import { ErrorLogProvider } from "./lib/errorLog";
+import { MemoryUnlockProvider } from "./lib/memoryUnlock";
 import { hideModal, isModalShowed } from "./lib/utils";
 import {
   CURRENT_SESSION_KEY,
@@ -32,6 +33,7 @@ const GRAPH_MODALS = [
   "warning-modal",
   "add-entity-modal",
   "clear-viewport-modal",
+  "memory-pressure-modal",
 ];
 
 const AppRoutes = () => {
@@ -114,30 +116,32 @@ const App = () => {
       <LocaleProvider>
         <BrowserRouter basename={import.meta.env.VITE_BASE_PATH}>
           <ErrorLogProvider>
-            <DiscoveryProgressProvider>
-              <Header />
-              <main id="main-content" className="app-main">
-                {corsEnabled && (
-                  <div className="container mt-3">
-                    <div className="alert alert-warning" role="alert">
-                      <FormattedMessage id="cors_warning" />
-                      <a
-                        href={`${import.meta.env.VITE_CORS_DOCS_URL}` || "/"}
-                        className="alert-link ms-2"
-                      >
-                        <FormattedMessage id="read_more" />
-                      </a>
+            <MemoryUnlockProvider>
+              <DiscoveryProgressProvider>
+                <Header />
+                <main id="main-content" className="app-main">
+                  {corsEnabled && (
+                    <div className="container mt-3">
+                      <div className="alert alert-warning" role="alert">
+                        <FormattedMessage id="cors_warning" />
+                        <a
+                          href={`${import.meta.env.VITE_CORS_DOCS_URL}` || "/"}
+                          className="alert-link ms-2"
+                        >
+                          <FormattedMessage id="read_more" />
+                        </a>
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
 
-                <div className={bodyStyle.bodyContainer}>
-                  <AppRoutes />
-                </div>
-              </main>
-              <DiscoveryBar />
-              <Footer />
-            </DiscoveryProgressProvider>
+                  <div className={bodyStyle.bodyContainer}>
+                    <AppRoutes />
+                  </div>
+                </main>
+                <DiscoveryBar />
+                <Footer />
+              </DiscoveryProgressProvider>
+            </MemoryUnlockProvider>
           </ErrorLogProvider>
         </BrowserRouter>
         <canvas id="canvas" style={{ display: "none" }}></canvas>
