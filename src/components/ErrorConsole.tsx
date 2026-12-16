@@ -1,6 +1,13 @@
 import React, { useEffect, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
-import { ErrorSource, LoggedError } from "../lib/errors";
+import { IconAtom } from "../atoms/Icon";
+import {
+  ErrorSource,
+  LoggedError,
+  MAX_LOGGED_ERRORS,
+  messageInTimeRange,
+  MIN_MESSAGE_QUEUE_SIZE,
+} from "../lib/errors";
 import { useErrorLog } from "../lib/errorLog";
 import { useMemoryUnlock } from "../lib/memoryUnlock";
 import styles from "../css/ErrorConsole.module.css";
@@ -37,13 +44,31 @@ export const ErrorConsole = () => {
     clear,
     dialogSuppressed,
     setDialogSuppressed,
+    queueSize,
+    setQueueSize,
   } = useErrorLog();
   const { unlocked: memoryUnlocked, setUnlocked: setMemoryUnlocked } =
     useMemoryUnlock();
   const [errors, setErrors] = useState<LoggedError[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [query, setQuery] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [queueDraft, setQueueDraft] = useState(String(queueSize));
   const [page, setPage] = useState(0);
+
+  useEffect(() => {
+    setQueueDraft(String(queueSize));
+  }, [queueSize]);
+
+  const commitQueueSize = (raw: string) => {
+    if (!/^\d+$/.test(raw)) {
+      setQueueDraft(String(queueSize));
+      return;
+    }
+    const next = Number(raw);
+    if (next !== queueSize) setQueueSize(next);
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -64,9 +89,10 @@ export const ErrorConsole = () => {
     };
   }, [load, revision]);
   const normalizedQuery = query.trim().toLowerCase();
-  const visible = normalizedQuery
-    ? errors.filter((error) => matchesQuery(error, normalizedQuery))
-    : errors;
+  const visible = errors.filter((error) => {
+    if (normalizedQuery && !matchesQuery(error, normalizedQuery)) return false;
+    return messageInTimeRange(error.at, from, to);
+  });
   const pageCount = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
   const safePage = Math.min(page, pageCount - 1);
   const pageItems = visible.slice(
@@ -174,8 +200,46 @@ export const ErrorConsole = () => {
         ))}
       </div>
 
-      {errors.length > 0 && (
-        <div className="mb-3">
+      <div className={styles.queueRow}>
+        <label className={styles.fieldLabel} htmlFor="error-console-queue-size">
+          <FormattedMessage id="error_console_queue_size" />
+        </label>
+        <input
+          id="error-console-queue-size"
+          className={`form-control form-control-sm ${styles.queueSize}`}
+          type="number"
+          inputMode="numeric"
+          min={MIN_MESSAGE_QUEUE_SIZE}
+          max={MAX_LOGGED_ERRORS}
+          step={1}
+          value={queueDraft}
+          onChange={(event) => {
+            const raw = event.target.value;
+            setQueueDraft(raw);
+            if (!/^\d+$/.test(raw)) return;
+            const next = Number(raw);
+            if (Math.abs(next - queueSize) === 1) setQueueSize(next);
+          }}
+          onBlur={(event) => commitQueueSize(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter")
+              commitQueueSize(event.currentTarget.value);
+          }}
+          data-testid="error-console-queue-size"
+        />
+        <button
+          type="button"
+          className="btn btn-icon btn-xs py-0 px-1"
+          title={intl.formatMessage({ id: "error_console_queue_help" })}
+          aria-label={intl.formatMessage({ id: "error_console_queue_help" })}
+          data-testid="error-console-queue-help"
+        >
+          <IconAtom iconID="#it-help-circle" className="icon-xs" />
+        </button>
+      </div>
+
+      <div className="row g-2 mb-3 align-items-end">
+        <div className="col-12 col-lg-6">
           <label className="visually-hidden" htmlFor="error-console-filter">
             <FormattedMessage id="error_console_filter" />
           </label>
@@ -192,7 +256,39 @@ export const ErrorConsole = () => {
             data-testid="error-console-filter"
           />
         </div>
-      )}
+        <div className="col-6 col-lg-3">
+          <label className={styles.fieldLabel} htmlFor="error-console-from">
+            <FormattedMessage id="error_console_from" />
+          </label>
+          <input
+            id="error-console-from"
+            className="form-control"
+            type="datetime-local"
+            value={from}
+            onChange={(event) => {
+              setFrom(event.target.value);
+              setPage(0);
+            }}
+            data-testid="error-console-from"
+          />
+        </div>
+        <div className="col-6 col-lg-3">
+          <label className={styles.fieldLabel} htmlFor="error-console-to">
+            <FormattedMessage id="error_console_to" />
+          </label>
+          <input
+            id="error-console-to"
+            className="form-control"
+            type="datetime-local"
+            value={to}
+            onChange={(event) => {
+              setTo(event.target.value);
+              setPage(0);
+            }}
+            data-testid="error-console-to"
+          />
+        </div>
+      </div>
 
       {!loaded ? null : visible.length === 0 ? (
         <div className="alert alert-success mb-0" role="status">

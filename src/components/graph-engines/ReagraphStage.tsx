@@ -11,8 +11,10 @@ import {
   layoutPoints,
   separatePoints,
   shrinkPoints,
+  spiralPoint,
 } from "../../lib/graph-view/arrange";
 import { LOGO_BUDGET } from "../../lib/graph-view/budget";
+import { pickClickedNode } from "../../lib/graph-view/pickNode";
 import {
   GraphViewportHandle,
   LayoutKind,
@@ -39,6 +41,10 @@ type SceneFrame = {
 
 type HeldPosition = { x: number; y: number; z: number; r: number };
 
+type NodeClick = {
+  nativeEvent?: Event & { clientX?: number; clientY?: number };
+};
+
 const applyMat4 = (
   m: ArrayLike<number>,
   x: number,
@@ -60,6 +66,17 @@ const projectWorld = (camera: SceneCamera, x: number, y: number, z: number) => {
   const clip = applyMat4(projection, view.x, view.y, view.z, view.w);
   if (!clip.w) return;
   return { x: clip.x / clip.w, y: clip.y / clip.w };
+};
+
+const nodeScreen = (frame: SceneFrame, at: HeldPosition) => {
+  const center = projectWorld(frame.camera, at.x, at.y, at.z);
+  const edge = projectWorld(frame.camera, at.x + at.r, at.y, at.z);
+  if (!center || !edge) return;
+  const x = (center.x * 0.5 + 0.5) * frame.width;
+  const y = (1 - (center.y * 0.5 + 0.5)) * frame.height;
+  const ex = (edge.x * 0.5 + 0.5) * frame.width;
+  const ey = (1 - (edge.y * 0.5 + 0.5)) * frame.height;
+  return { x, y, r: Math.max(Math.hypot(ex - x, ey - y), 1) };
 };
 
 const screenToPlane = (
@@ -154,6 +171,14 @@ export const ReagraphStage = forwardRef<
 ) {
   const canvasRef = useRef<GraphCanvasRef | null>(null);
   const root = useRef<HTMLDivElement>(null);
+  const onNodeClickRef = useRef(onNodeClick);
+  onNodeClickRef.current = onNodeClick;
+  const clickGesture = useRef<{
+    native: Event;
+    ids: string[];
+    x: number;
+    y: number;
+  } | null>(null);
   const later = useRef<number | undefined>(undefined);
   const nodesRef = useRef(nodes);
   const edgesRef = useRef(edges);
@@ -171,10 +196,32 @@ export const ReagraphStage = forwardRef<
         ? undefined
         : {
             getNodePosition: (id: string) => {
-              const at = placed.current.get(id);
-              return at
-                ? { x: at.x, y: at.y, z: at.z || 1 }
-                : { x: 0, y: 0, z: 1 };
+              let at = placed.current.get(id);
+              if (!at) {
+                const edge = edgesRef.current.find(
+                  (item) => item.target === id,
+                );
+                const parent = edge
+                  ? placed.current.get(edge.source)
+                  : undefined;
+                if (edge && parent) {
+                  const siblings = edgesRef.current.filter(
+                    (item) => item.source === edge.source,
+                  );
+                  const index = Math.max(
+                    siblings.findIndex((item) => item.target === id),
+                    0,
+                  );
+                  const offset = spiralPoint(index, 18);
+                  at = {
+                    x: parent.x + offset.x,
+                    y: parent.y + offset.y,
+                    z: parent.z || 1,
+                  };
+                  placed.current.set(id, at);
+                }
+              }
+              return at ? { x: at.x, y: at.y, z: at.z || 1 } : undefined;
             },
           },
     [placedEpoch],
@@ -209,6 +256,31 @@ export const ReagraphStage = forwardRef<
       canvasRef.current?.fitNodesInView();
     }, 80);
   }, [placedEpoch]);
+
+  const finishClick = (native: Event) => {
+    const current = clickGesture.current;
+    if (!current || current.native !== native) return;
+    const canvas = canvasRef.current;
+    const frame = canvas ? sceneFrame(canvas) : undefined;
+    const rect = root.current?.querySelector("canvas")?.getBoundingClientRect();
+    const disks = new Map<string, { x: number; y: number; r: number }>();
+    if (frame) {
+      for (const [id, at] of livePositions.current) {
+        const screen = nodeScreen(frame, at);
+        if (screen) disks.set(id, screen);
+      }
+    }
+    const picked =
+      frame && rect
+        ? pickClickedNode(
+            current.ids,
+            disks,
+            current.x - rect.left,
+            current.y - rect.top,
+          )
+        : current.ids[0];
+    if (picked) onNodeClickRef.current(picked);
+  };
 
   const rememberPosition = (
     id: string,
@@ -261,21 +333,6 @@ export const ReagraphStage = forwardRef<
       attempt(10);
     };
 
-    const toScreen = (frame: SceneFrame, at: HeldPosition) => {
-      const projected = projectWorld(frame.camera, at.x, at.y, at.z);
-      const edge = projectWorld(frame.camera, at.x + at.r, at.y, at.z);
-      if (!projected || !edge) return;
-      const px = (projected.x * 0.5 + 0.5) * frame.width;
-      const py = (1 - (projected.y * 0.5 + 0.5)) * frame.height;
-      const ex = (edge.x * 0.5 + 0.5) * frame.width;
-      const ey = (1 - (edge.y * 0.5 + 0.5)) * frame.height;
-      return {
-        x: px,
-        y: py,
-        r: Math.max(Math.hypot(ex - px, ey - py), 1),
-      };
-    };
-
     const scenePoints = (frame: SceneFrame) => {
       const ids = frame.graph.nodes();
       if (ids.length === 0) return;
@@ -283,7 +340,7 @@ export const ReagraphStage = forwardRef<
       for (const id of ids) {
         const at = livePositions.current.get(id);
         if (!at) return;
-        const screen = toScreen(frame, at);
+        const screen = nodeScreen(frame, at);
         if (!screen) return;
         points.push({ id, ...screen });
       }
@@ -415,7 +472,29 @@ export const ReagraphStage = forwardRef<
               typeof GraphCanvas
             >["layoutOverrides"]
           }
-          onNodeClick={(node) => onNodeClick(node.id)}
+          onNodeClick={(node, _state, event) => {
+            const native = (event as NodeClick | undefined)?.nativeEvent;
+            if (
+              !native ||
+              typeof native.clientX !== "number" ||
+              typeof native.clientY !== "number"
+            ) {
+              onNodeClick(node.id);
+              return;
+            }
+            const gesture = clickGesture.current;
+            if (!gesture || gesture.native !== native) {
+              clickGesture.current = {
+                native,
+                ids: [node.id],
+                x: native.clientX,
+                y: native.clientY,
+              };
+              queueMicrotask(() => finishClick(native));
+              return;
+            }
+            if (!gesture.ids.includes(node.id)) gesture.ids.push(node.id);
+          }}
           onNodeDoubleClick={(node) => onNodeDoubleClick(node.id)}
           onCanvasClick={onCanvasClick}
           lassoType="node"

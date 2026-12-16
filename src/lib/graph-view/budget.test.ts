@@ -36,6 +36,22 @@ describe("limitVisible", () => {
     expect(drawn.omitted).toBe(2);
   });
 
+  it("keeps subordinates of an opened cluster ahead of other intermediates", () => {
+    const nodes = [
+      viewNode("mid-a", EntityType.Intermediate),
+      viewNode("mid-b", EntityType.Intermediate),
+      viewNode("mid-c", EntityType.Intermediate),
+      { ...viewNode("leaf", EntityType.Leaf), opened: true },
+    ];
+    const drawn = limitVisible(nodes, [], 3);
+    expect(drawn.nodes.map((node) => node.id).sort()).toEqual([
+      "leaf",
+      "mid-a",
+      "mid-b",
+    ]);
+    expect(drawn.omitted).toBe(1);
+  });
+
   it("keeps an entity pulled out of a cluster ahead of other leaves", () => {
     const nodes = [
       viewNode("leaf-a", EntityType.Leaf),

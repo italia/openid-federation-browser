@@ -314,6 +314,16 @@ const layoutTree = (
  * Places every node. Edges point from superior to subordinate.
  * Pixel space, y growing downward. Several roots sit side by side.
  */
+/** Offset from a parent, in the same units as `step`, packed tighter near the center. */
+export const spiralPoint = (
+  index: number,
+  step: number,
+): { x: number; y: number } => {
+  const angle = index * Math.PI * (3 - Math.sqrt(5));
+  const radius = step * (1 + Math.sqrt(Math.max(index, 0)));
+  return { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius };
+};
+
 export const layoutPoints = (
   nodes: LayoutNode[],
   edges: LayoutEdge[],

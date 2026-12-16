@@ -23,10 +23,10 @@ export const nodeBudget = (engine: ViewEngineId): number =>
 
 const rank = (node: ViewNode): number => {
   if (node.entityType === EntityType.Anchor) return 0;
-  if (node.entityType === EntityType.Intermediate) return 1;
-  if (node.collapsedChildren) return 1;
-  if (node.extracted) return 1;
-  return 2;
+  if (node.opened || node.extracted) return 1;
+  if (node.entityType === EntityType.Intermediate) return 2;
+  if (node.collapsedChildren) return 2;
+  return 3;
 };
 
 /** Keeps the skeleton (anchors, then intermediates) when the renderer cannot draw every node. */

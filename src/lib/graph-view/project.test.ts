@@ -70,6 +70,12 @@ describe("projectVisible", () => {
       showLabels: true,
     });
     expect(opened.nodes).toHaveLength(41);
+    expect(
+      opened.nodes
+        .filter((item) => item.id !== "anchor")
+        .every((item) => item.opened),
+    ).toBe(true);
+    expect(opened.nodes[0].opened).toBe(true);
 
     const extracted = projectVisible(nodes, edges, {
       expanded: [],

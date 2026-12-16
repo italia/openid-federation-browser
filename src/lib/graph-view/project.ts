@@ -147,6 +147,7 @@ export const projectVisible = (
   const lookups = indexGraph(nodes, edges);
   const collapsed = collapsedFrom(nodes, lookups, options.expanded);
   const revealed = new Set(options.revealed.map((id) => cleanEntityID(id)));
+  const expandedIds = new Set(options.expanded.map((id) => cleanEntityID(id)));
   const hidden = new Set<string>();
 
   if (collapsed.size > 0) {
@@ -158,6 +159,16 @@ export const projectVisible = (
       if (revealed.has(targetId)) continue;
       hidden.add(targetId);
     }
+  }
+
+  const opened = new Set<string>(expandedIds);
+  for (const edge of edges) {
+    if (!expandedIds.has(cleanEntityID(edge.source))) continue;
+    const targetId = cleanEntityID(edge.target);
+    if (hidden.has(targetId)) continue;
+    const target = lookups.byId.get(targetId);
+    if (!target || isParentType(target)) continue;
+    opened.add(targetId);
   }
 
   const visibleNodes: ViewNode[] = [];
@@ -179,6 +190,7 @@ export const projectVisible = (
       entityType: nodeEntityType(node),
       collapsedChildren: hiddenChildren || undefined,
       extracted: revealed.has(cleanEntityID(node.id)) || undefined,
+      opened: opened.has(cleanEntityID(node.id)) || undefined,
     });
   }
 

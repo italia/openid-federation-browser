@@ -1,4 +1,9 @@
-import { LoggedError, MAX_LOGGED_ERRORS } from "./errors";
+import {
+  clampMessageQueueSize,
+  LoggedError,
+  MAX_LOGGED_ERRORS,
+  retainFilo,
+} from "./errors";
 import { Graph, GraphEdge, GraphNode } from "./graph-data/types";
 import { SessionIndexEdge, SessionIndexNode } from "./graph-view/types";
 import { DISCOVERY_CONCURRENCY } from "./openid-federation/requestPool";
@@ -40,7 +45,7 @@ const PENDING_IMPORT_KEY = "pending-import";
 const ERRORS = "errors";
 const TOPOLOGY_CHUNK = 1000;
 
-type StoredError = LoggedError & { seq: number };
+type StoredError = LoggedError & { seq: number; ord?: number };
 
 const toLoggedError = (entry: StoredError): LoggedError => ({
   id: entry.id,
@@ -92,6 +97,7 @@ export class EntityStore {
   /** Holds the log only when IndexedDB cannot be opened. */
   private errorFallback: StoredError[] = [];
   private errorSeq = 0;
+  private errorOrd = 0;
 
   pin(id: string) {
     this.pinned.add(cleanEntityID(id));
@@ -536,9 +542,17 @@ export class EntityStore {
     });
   }
 
-  /** Append error-console records and drop the oldest past the cap. */
-  appendErrors(entries: LoggedError[]): Promise<number> {
-    return this.enqueue(() => this.writeErrors(entries));
+  /** Append error-console records and drop later ones past the cap (FILO). */
+  appendErrors(
+    entries: LoggedError[],
+    limit = MAX_LOGGED_ERRORS,
+  ): Promise<number> {
+    return this.enqueue(() => this.writeErrors(entries, limit));
+  }
+
+  /** Drop later records until the queue fits the cap (FILO). */
+  trimErrors(limit: number): Promise<number> {
+    return this.enqueue(() => this.writeErrors([], limit));
   }
 
   readErrors(): Promise<LoggedError[]> {
@@ -562,24 +576,49 @@ export class EntityStore {
     return run;
   }
 
-  private async writeErrors(entries: LoggedError[]): Promise<number> {
-    if (entries.length === 0) return this.countErrorsNow();
+  private async writeErrors(
+    entries: LoggedError[],
+    limit = MAX_LOGGED_ERRORS,
+  ): Promise<number> {
+    const cap = clampMessageQueueSize(limit);
     const db = await this.open();
     if (!db || !db.objectStoreNames.contains(ERRORS)) {
-      const start = this.errorSeq + entries.length;
-      const stored = entries.map((entry, index) => ({
-        ...entry,
-        seq: start - index,
-      }));
-      this.errorSeq = start;
-      this.errorFallback = [...stored, ...this.errorFallback].slice(
-        0,
-        MAX_LOGGED_ERRORS,
-      );
-      return this.errorFallback.length;
+      return this.writeErrorsFallback(entries, cap);
     }
+    await this.writeErrorsDb(db, entries, cap);
+    return this.count(db, ERRORS);
+  }
 
-    await new Promise<void>((resolve, reject) => {
+  private writeErrorsFallback(entries: LoggedError[], cap: number): number {
+    this.errorOrd = this.errorFallback.reduce(
+      (max, entry) => Math.max(max, entry.ord ?? 0),
+      this.errorOrd,
+    );
+    let stored: StoredError[] = [];
+    if (entries.length > 0) {
+      const start = this.errorSeq + entries.length;
+      stored = entries.map((entry, index) => {
+        this.errorOrd += 1;
+        return { ...entry, seq: start - index, ord: this.errorOrd };
+      });
+      this.errorSeq = start;
+    }
+    this.errorFallback = retainFilo(
+      [...stored, ...this.errorFallback].map((entry) => ({
+        ...entry,
+        ord: entry.ord ?? 0,
+      })),
+      cap,
+    );
+    return this.errorFallback.length;
+  }
+
+  private writeErrorsDb(
+    db: IDBDatabase,
+    entries: LoggedError[],
+    cap: number,
+  ): Promise<void> {
+    return new Promise((resolve, reject) => {
       let settled = false;
       const tx = db.transaction(ERRORS, "readwrite");
       const store = tx.objectStore(ERRORS);
@@ -589,35 +628,43 @@ export class EntityStore {
         if (error) reject(error instanceof Error ? error : tx.error);
         else resolve();
       };
-      const newest = store.index("seq").openCursor(null, "prev");
-      newest.onerror = () => finish(newest.error);
-      newest.onsuccess = () => {
-        const max = (newest.result?.value as StoredError | undefined)?.seq ?? 0;
-        const start = max + entries.length;
-        entries.forEach((entry, index) => {
-          store.put({ ...entry, seq: start - index });
+      const all = store.getAll();
+      all.onerror = () => finish(all.error);
+      all.onsuccess = () => {
+        const existing = (all.result as StoredError[]).map((entry) => ({
+          ...entry,
+          ord: typeof entry.ord === "number" ? entry.ord : 0,
+        }));
+        const maxSeq = existing.reduce(
+          (max, entry) => Math.max(max, entry.seq),
+          0,
+        );
+        const maxOrd = existing.reduce(
+          (max, entry) => Math.max(max, entry.ord),
+          0,
+        );
+        const start = maxSeq + entries.length;
+        const stored = entries.map((entry, index) => ({
+          ...entry,
+          seq: start - index,
+          ord: maxOrd + index + 1,
+        }));
+        this.errorSeq = start;
+        this.errorOrd = maxOrd + entries.length;
+        const kept = new Set(
+          retainFilo([...stored, ...existing], cap).map((entry) => entry.id),
+        );
+        stored.forEach((entry) => {
+          if (kept.has(entry.id)) store.put(entry);
         });
-        const countReq = store.count();
-        countReq.onerror = () => finish(countReq.error);
-        countReq.onsuccess = () => {
-          let extra = countReq.result - MAX_LOGGED_ERRORS;
-          if (extra <= 0) return;
-          const oldest = store.index("seq").openCursor();
-          oldest.onerror = () => finish(oldest.error);
-          oldest.onsuccess = () => {
-            const cursor = oldest.result;
-            if (!cursor || extra <= 0) return;
-            cursor.delete();
-            extra -= 1;
-            cursor.continue();
-          };
-        };
+        existing.forEach((entry) => {
+          if (!kept.has(entry.id)) store.delete(entry.id);
+        });
       };
       tx.oncomplete = () => finish();
       tx.onerror = () => finish(tx.error);
       tx.onabort = () => finish(tx.error);
     });
-    return this.count(db, ERRORS);
   }
 
   private async readErrorsNow(): Promise<LoggedError[]> {
@@ -639,6 +686,7 @@ export class EntityStore {
   private async clearErrorsNow(): Promise<void> {
     this.errorFallback = [];
     this.errorSeq = 0;
+    this.errorOrd = 0;
     const db = await this.open();
     if (!db || !db.objectStoreNames.contains(ERRORS)) return;
     await this.transact([ERRORS], (tx) => {

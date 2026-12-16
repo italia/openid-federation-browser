@@ -8,14 +8,17 @@ import React, {
 } from "react";
 import { entityStore } from "./entity-store";
 import {
+  clampMessageQueueSize,
   LEGACY_ERROR_LOG_KEY,
   LoggedError,
   LoggedErrorInput,
   loggedFromDetailLine,
+  MAX_LOGGED_ERRORS,
   readLegacyErrorLog,
 } from "./errors";
 
 const SUPPRESS_KEY = "ofb.suppressErrorDialog";
+const QUEUE_SIZE_KEY = "ofb.messageQueueSize";
 const MAX_DETAIL = 8000;
 const DEDUPE_WINDOW_MS = 750;
 
@@ -43,6 +46,24 @@ const writeDialogSuppressed = (value: boolean) => {
   }
 };
 
+const readQueueSize = () => {
+  try {
+    const raw = localStorage.getItem(QUEUE_SIZE_KEY);
+    if (raw == null || raw === "") return MAX_LOGGED_ERRORS;
+    return clampMessageQueueSize(Number(raw));
+  } catch {
+    return MAX_LOGGED_ERRORS;
+  }
+};
+
+const writeQueueSize = (value: number) => {
+  try {
+    localStorage.setItem(QUEUE_SIZE_KEY, String(value));
+  } catch {
+    /* storage unavailable */
+  }
+};
+
 const dropLegacyLog = () => {
   try {
     sessionStorage.removeItem(LEGACY_ERROR_LOG_KEY);
@@ -60,6 +81,8 @@ type ErrorLogValue = {
   clear: () => void;
   dialogSuppressed: boolean;
   setDialogSuppressed: (value: boolean) => void;
+  queueSize: number;
+  setQueueSize: (value: number) => void;
 };
 
 const ErrorLogContext = createContext<ErrorLogValue | undefined>(undefined);
@@ -73,6 +96,8 @@ export const ErrorLogProvider = ({
   const [revision, setRevision] = useState(0);
   const [dialogSuppressed, setDialogSuppressedState] =
     useState(readDialogSuppressed);
+  const [queueSize, setQueueSizeState] = useState(readQueueSize);
+  const queueSizeRef = useRef(queueSize);
   const recent = useRef<LoggedError[]>([]);
 
   const publish = useCallback((total: number) => {
@@ -83,12 +108,13 @@ export const ErrorLogProvider = ({
   useEffect(() => {
     let cancelled = false;
     const legacy = readLegacyErrorLog();
+    const cap = queueSizeRef.current;
     const ready = (
       legacy.length > 0
-        ? entityStore.appendErrors(legacy).then(() => {
+        ? entityStore.appendErrors(legacy, cap).then(() => {
             dropLegacyLog();
           })
-        : Promise.resolve()
+        : entityStore.trimErrors(cap)
     ).then(() => entityStore.countErrors());
 
     ready
@@ -137,7 +163,7 @@ export const ErrorLogProvider = ({
         (existing) => at - existing.at < DEDUPE_WINDOW_MS && at >= existing.at,
       );
       void entityStore
-        .appendErrors(accepted)
+        .appendErrors(accepted, queueSizeRef.current)
         .then(publish)
         .catch(() => {
           /* a failed write leaves the stored log unchanged */
@@ -169,6 +195,22 @@ export const ErrorLogProvider = ({
     setDialogSuppressedState(value);
   }, []);
 
+  const setQueueSize = useCallback(
+    (value: number) => {
+      const next = clampMessageQueueSize(value);
+      queueSizeRef.current = next;
+      writeQueueSize(next);
+      setQueueSizeState(next);
+      void entityStore
+        .trimErrors(next)
+        .then(publish)
+        .catch(() => {
+          /* a failed trim leaves the stored log unchanged */
+        });
+    },
+    [publish],
+  );
+
   return (
     <ErrorLogContext.Provider
       value={{
@@ -180,6 +222,8 @@ export const ErrorLogProvider = ({
         clear,
         dialogSuppressed,
         setDialogSuppressed,
+        queueSize,
+        setQueueSize,
       }}
     >
       {children}

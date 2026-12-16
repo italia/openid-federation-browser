@@ -18,8 +18,62 @@ export interface LoggedError {
   detail: string;
 }
 
-/** How many error-console records the database keeps. */
+/** Upper bound of the message queue. The dashboard can set a lower limit. */
 export const MAX_LOGGED_ERRORS = 12_000;
+
+/** Smallest queue the dashboard accepts. */
+export const MIN_MESSAGE_QUEUE_SIZE = 1;
+
+export const clampMessageQueueSize = (value: number): number => {
+  if (!Number.isFinite(value)) return MAX_LOGGED_ERRORS;
+  const whole = Math.trunc(value);
+  if (whole < MIN_MESSAGE_QUEUE_SIZE) return MIN_MESSAGE_QUEUE_SIZE;
+  if (whole > MAX_LOGGED_ERRORS) return MAX_LOGGED_ERRORS;
+  return whole;
+};
+
+/**
+ * Keeps the earliest entries and drops the later ones past `limit`.
+ * First in, last out: a message that arrived earlier is discarded only after
+ * every message that arrived after it.
+ */
+export const retainFilo = <T extends { id: string; ord: number; seq: number }>(
+  entries: readonly T[],
+  limit: number,
+): T[] => {
+  const cap = Math.max(0, Math.trunc(limit));
+  if (entries.length <= cap) return [...entries];
+  const keep = new Set(
+    [...entries]
+      .sort((left, right) => left.ord - right.ord || left.seq - right.seq)
+      .slice(0, cap)
+      .map((entry) => entry.id),
+  );
+  return entries.filter((entry) => keep.has(entry.id));
+};
+
+const MINUTE_MS = 60_000;
+const SECOND_MS = 1_000;
+
+/** Inclusive range. An empty bound is open. A value without seconds covers that minute. */
+export const messageInTimeRange = (
+  at: number,
+  from: string,
+  to: string,
+): boolean => {
+  if (from !== "") {
+    const start = Date.parse(from);
+    if (Number.isFinite(start) && at < start) return false;
+  }
+  if (to !== "") {
+    const start = Date.parse(to);
+    if (Number.isFinite(start)) {
+      const span = /T\d{2}:\d{2}:\d{2}/.test(to) ? SECOND_MS : MINUTE_MS;
+      if (at >= start + span) return false;
+    }
+  }
+  return true;
+};
 
 /** Previous sessionStorage key, read once and moved into IndexedDB. */
 export const LEGACY_ERROR_LOG_KEY = "ofb.errorLog";

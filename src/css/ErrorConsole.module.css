@@ -32,6 +32,31 @@
   white-space: nowrap;
 }
 
+.fieldLabel {
+  display: block;
+  margin-bottom: 0.25rem;
+  color: #5c6f82;
+  font-size: 0.75rem;
+}
+
+.queueRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.queueRow .fieldLabel {
+  margin-bottom: 0;
+}
+
+.queueSize {
+  flex: 0 0 7rem;
+  width: 7rem;
+  max-width: 7rem;
+}
+
 .list {
   list-style: none;
   margin: 0;

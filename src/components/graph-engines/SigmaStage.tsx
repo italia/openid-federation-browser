@@ -11,6 +11,7 @@ import {
   layoutPoints,
   separatePoints,
   shrinkPoints,
+  spiralPoint,
 } from "../../lib/graph-view/arrange";
 import { MAX_PIXEL_RATIO } from "../../lib/graph-view/budget";
 import {
@@ -495,32 +496,55 @@ export const SigmaStage = forwardRef<
       graph.dropNode(id);
       positions.current.delete(id);
     }
-    nodes.forEach((node, index) => {
-      const known = positions.current.get(node.id);
-      const at = known || place(index, nodes.length);
-      positions.current.set(node.id, at);
+    const besideParent = (id: string) => {
+      const edge = edges.find((item) => item.target === id);
+      if (!edge) return;
+      const parent = positions.current.get(edge.source);
+      if (!parent) return;
+      const siblings = edges.filter((item) => item.source === edge.source);
+      const index = Math.max(
+        siblings.findIndex((item) => item.target === id),
+        0,
+      );
+      const offset = spiralPoint(index, 28);
+      const at = renderer.graphToViewport(parent);
+      const next = renderer.viewportToGraph({
+        x: at.x + offset.x,
+        y: at.y + offset.y,
+      });
+      if (!Number.isFinite(next.x) || !Number.isFinite(next.y)) return;
+      return next;
+    };
+    for (const node of nodes) {
+      if (!graph.hasNode(node.id)) continue;
+      const current = graph.getNodeAttributes(node.id) as {
+        x: number;
+        y: number;
+      };
+      positions.current.set(node.id, current);
       const selected = selections.includes(node.id);
-      const attributes = {
+      graph.mergeNodeAttributes(node.id, {
         size: node.collapsedChildren ? 14 : selected ? 11 : 8,
         color: selected ? "#0059b3" : node.fill,
         label: node.label,
         highlighted: selected,
-      };
-      if (graph.hasNode(node.id)) {
-        const current = graph.getNodeAttributes(node.id) as {
-          x: number;
-          y: number;
-        };
-        positions.current.set(node.id, current);
-        graph.mergeNodeAttributes(node.id, attributes);
-      } else {
-        graph.addNode(node.id, {
-          ...attributes,
-          x: at.x,
-          y: at.y,
-          hidden: false,
-        });
-      }
+      });
+    }
+    nodes.forEach((node, index) => {
+      if (graph.hasNode(node.id)) return;
+      const known = positions.current.get(node.id);
+      const at = known || besideParent(node.id) || place(index, nodes.length);
+      positions.current.set(node.id, at);
+      const selected = selections.includes(node.id);
+      graph.addNode(node.id, {
+        size: node.collapsedChildren ? 14 : selected ? 11 : 8,
+        color: selected ? "#0059b3" : node.fill,
+        label: node.label,
+        highlighted: selected,
+        x: at.x,
+        y: at.y,
+        hidden: false,
+      });
     });
     const edgeIds = new Set(edges.map((edge) => edge.id));
     graph.forEachEdge((id) => {

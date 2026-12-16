@@ -6,7 +6,9 @@ import {
   isStorageQuotaError,
   LEGACY_ERROR_LOG_KEY,
   loggedFromDetailLine,
+  messageInTimeRange,
   readLegacyErrorLog,
+  retainFilo,
 } from "./errors";
 
 describe("describeError", () => {
@@ -115,5 +117,42 @@ describe("readLegacyErrorLog", () => {
     memory.set(LEGACY_ERROR_LOG_KEY, JSON.stringify([valid, { id: "bad" }]));
 
     expect(readLegacyErrorLog()).toEqual([valid]);
+  });
+});
+
+describe("messageInTimeRange", () => {
+  const at = new Date("2026-06-15T12:30:30").getTime();
+
+  it("accepts a message inside the selected minute", () => {
+    expect(messageInTimeRange(at, "2026-06-15T12:30", "2026-06-15T12:30")).toBe(
+      true,
+    );
+  });
+
+  it("rejects a message before the start", () => {
+    expect(messageInTimeRange(at, "2026-06-15T12:31", "")).toBe(false);
+  });
+
+  it("rejects a message after the selected minute", () => {
+    expect(messageInTimeRange(at, "", "2026-06-15T12:29")).toBe(false);
+  });
+
+  it("keeps every message when the range is empty", () => {
+    expect(messageInTimeRange(at, "", "")).toBe(true);
+  });
+});
+
+describe("retainFilo", () => {
+  it("keeps the earliest records and drops the later ones", () => {
+    const entries = [
+      { id: "new", ord: 3, seq: 9 },
+      { id: "old", ord: 1, seq: 1 },
+      { id: "mid", ord: 2, seq: 2 },
+    ];
+
+    expect(retainFilo(entries, 2).map((entry) => entry.id)).toEqual([
+      "old",
+      "mid",
+    ]);
   });
 });

@@ -65,7 +65,7 @@ const logged = (id: string, at = 1): LoggedError => ({
 });
 
 describe("EntityStore error log", () => {
-  it("keeps the newest 12000 errors when IndexedDB is missing", async () => {
+  it("keeps the earliest 12000 errors when IndexedDB is missing", async () => {
     const store = new EntityStore();
     await store.appendErrors([logged("oldest", 1)]);
     await store.appendErrors(
@@ -78,14 +78,38 @@ describe("EntityStore error log", () => {
 
     expect(saved).toHaveLength(MAX_LOGGED_ERRORS);
     expect(saved[0]?.id).toBe("n0");
-    expect(saved.at(-1)?.id).toBe(`n${MAX_LOGGED_ERRORS - 1}`);
-    expect(saved.some((entry) => entry.id === "oldest")).toBe(false);
+    expect(saved.at(-1)?.id).toBe("oldest");
+    expect(
+      saved.some((entry) => entry.id === `n${MAX_LOGGED_ERRORS - 1}`),
+    ).toBe(false);
     expect(await store.countErrors()).toBe(MAX_LOGGED_ERRORS);
 
     await store.clearErrors();
 
     expect(await store.readErrors()).toEqual([]);
     expect(await store.countErrors()).toBe(0);
+  });
+
+  it("discards messages that arrive after the queue is full", async () => {
+    const store = new EntityStore();
+    await store.appendErrors([logged("a", 1), logged("b", 2)], 2);
+    await store.appendErrors([logged("c", 3)], 2);
+
+    expect((await store.readErrors()).map((entry) => entry.id)).toEqual([
+      "a",
+      "b",
+    ]);
+  });
+
+  it("drops the later messages when the maximum shrinks", async () => {
+    const store = new EntityStore();
+    await store.appendErrors(
+      [logged("a", 1), logged("b", 2), logged("c", 3)],
+      3,
+    );
+    await store.trimErrors(1);
+
+    expect((await store.readErrors()).map((entry) => entry.id)).toEqual(["a"]);
   });
 
   it("shows the first error of a batch above the next one", async () => {

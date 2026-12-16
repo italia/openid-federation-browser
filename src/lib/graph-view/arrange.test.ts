@@ -1,5 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { layoutPoints, separatePoints, shrinkPoints } from "./arrange";
+import {
+  layoutPoints,
+  separatePoints,
+  shrinkPoints,
+  spiralPoint,
+} from "./arrange";
+
+describe("spiralPoint", () => {
+  it("starts beside the origin and moves outward", () => {
+    const first = spiralPoint(0, 20);
+    const later = spiralPoint(9, 20);
+    expect(Math.hypot(first.x, first.y)).toBeCloseTo(20);
+    expect(Math.hypot(later.x, later.y)).toBeGreaterThan(
+      Math.hypot(first.x, first.y),
+    );
+  });
+});
 
 describe("separatePoints", () => {
   it("keeps a pixel gap between overlapping points", () => {

@@ -947,13 +947,10 @@ export const GraphSessionProvider = ({
   openEdgeMenuRef.current = openEdgeMenu;
 
   const toggleNodeSelection = (nodeId: string) => {
-    if (selections.includes(nodeId)) {
-      setSelections(selections.filter((n) => n !== nodeId));
-      setActives(actives.filter((n) => n !== nodeId));
-    } else {
-      setSelections([nodeId, ...selections]);
-      setActives([nodeId, ...actives]);
-    }
+    const onlyThis = (current: string[]) =>
+      current.length === 1 && current[0] === nodeId ? [] : [nodeId];
+    setSelections(onlyThis);
+    setActives(onlyThis);
   };
 
   const clearSelection = () => {

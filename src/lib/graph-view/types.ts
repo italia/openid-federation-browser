@@ -20,6 +20,8 @@ export interface ViewNode {
   collapsedChildren?: number;
   /** Pulled out of a collapsed group so it can be selected. */
   extracted?: boolean;
+  /** Shown because its cluster was expanded. Kept ahead of the skeleton. */
+  opened?: boolean;
 }
 
 export interface ViewEdge {
