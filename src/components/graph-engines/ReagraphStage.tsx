@@ -21,29 +21,104 @@ import {
 } from "../../lib/graph-view/types";
 import { WebglLost } from "./WebglLost";
 
-type SceneControls = {
-  camera?: { position: { z: number }; fov: number };
-  distance?: number;
+type Mat4 = { elements: ArrayLike<number> };
+
+type SceneCamera = {
+  projectionMatrix?: Mat4;
+  projectionMatrixInverse?: Mat4;
+  matrixWorld?: Mat4;
+  matrixWorldInverse?: Mat4;
+};
+
+type SceneFrame = {
+  graph: ReturnType<GraphCanvasRef["getGraph"]>;
+  camera: SceneCamera;
+  width: number;
+  height: number;
+};
+
+type HeldPosition = { x: number; y: number; z: number; r: number };
+
+const applyMat4 = (
+  m: ArrayLike<number>,
+  x: number,
+  y: number,
+  z: number,
+  w: number,
+) => ({
+  x: m[0] * x + m[4] * y + m[8] * z + m[12] * w,
+  y: m[1] * x + m[5] * y + m[9] * z + m[13] * w,
+  z: m[2] * x + m[6] * y + m[10] * z + m[14] * w,
+  w: m[3] * x + m[7] * y + m[11] * z + m[15] * w,
+});
+
+const projectWorld = (camera: SceneCamera, x: number, y: number, z: number) => {
+  const viewMatrix = camera.matrixWorldInverse?.elements;
+  const projection = camera.projectionMatrix?.elements;
+  if (!viewMatrix || !projection) return;
+  const view = applyMat4(viewMatrix, x, y, z, 1);
+  const clip = applyMat4(projection, view.x, view.y, view.z, view.w);
+  if (!clip.w) return;
+  return { x: clip.x / clip.w, y: clip.y / clip.w };
+};
+
+const screenToPlane = (
+  camera: SceneCamera,
+  px: number,
+  py: number,
+  width: number,
+  height: number,
+  planeZ: number,
+) => {
+  const inverseProjection = camera.projectionMatrixInverse?.elements;
+  const worldMatrix = camera.matrixWorld?.elements;
+  if (!inverseProjection || !worldMatrix) return;
+  const ndcX = (px / width) * 2 - 1;
+  const ndcY = (1 - py / height) * 2 - 1;
+  const lift = (ndcZ: number) => {
+    const eye = applyMat4(inverseProjection, ndcX, ndcY, ndcZ, 1);
+    if (!eye.w) return;
+    return applyMat4(
+      worldMatrix,
+      eye.x / eye.w,
+      eye.y / eye.w,
+      eye.z / eye.w,
+      1,
+    );
+  };
+  const near = lift(-1);
+  const far = lift(1);
+  if (!near || !far) return;
+  const dz = far.z - near.z;
+  if (Math.abs(dz) < 1e-8) return;
+  const t = (planeZ - near.z) / dz;
+  return {
+    x: near.x + t * (far.x - near.x),
+    y: near.y + t * (far.y - near.y),
+  };
 };
 
 // The canvas ref is set before the inner WebGL renderer creates its graph.
 // getGraph() and getControls() are undefined until that mount finishes.
-function sceneScale(canvas: GraphCanvasRef) {
+function sceneFrame(canvas: GraphCanvasRef): SceneFrame | undefined {
   const graph = canvas.getGraph();
   if (!graph || graph.order === 0) return;
-  const controls = canvas.getControls() as SceneControls | undefined;
-  if (!controls) return;
+  const controls = canvas.getControls() as { camera?: SceneCamera } | undefined;
+  const camera = controls?.camera;
+  if (
+    !camera?.projectionMatrix ||
+    !camera.projectionMatrixInverse ||
+    !camera.matrixWorld ||
+    !camera.matrixWorldInverse
+  )
+    return;
   const element = document.querySelector(
     '[data-testid="graph-canvas"] canvas',
   ) as HTMLCanvasElement | null;
-  const height = element?.clientHeight || 800;
-  const camera = controls.camera;
-  const z = controls.distance || camera?.position.z || 1000;
-  const fov = ((camera?.fov || 10) * Math.PI) / 180;
-  return {
-    graph,
-    worldPerPixel: (2 * z * Math.tan(fov / 2)) / height,
-  };
+  const width = element?.clientWidth ?? 0;
+  const height = element?.clientHeight ?? 0;
+  if (width < 2 || height < 2) return;
+  return { graph, camera, width, height };
 }
 
 export const ReagraphStage = forwardRef<
@@ -86,7 +161,9 @@ export const ReagraphStage = forwardRef<
   edgesRef.current = edges;
   const [epoch, setEpoch] = useState(0);
   const [lost, setLost] = useState(false);
-  const placed = useRef(new Map<string, { x: number; y: number }>());
+  const placed = useRef(new Map<string, { x: number; y: number; z: number }>());
+  const livePositions = useRef(new Map<string, HeldPosition>());
+  const fitAfterPlace = useRef(false);
   const [placedEpoch, setPlacedEpoch] = useState(0);
   const layoutOverrides = useMemo(
     () =>
@@ -95,7 +172,9 @@ export const ReagraphStage = forwardRef<
         : {
             getNodePosition: (id: string) => {
               const at = placed.current.get(id);
-              return at ? { x: at.x, y: at.y, z: 0 } : { x: 0, y: 0, z: 0 };
+              return at
+                ? { x: at.x, y: at.y, z: at.z || 1 }
+                : { x: 0, y: 0, z: 1 };
             },
           },
     [placedEpoch],
@@ -123,20 +202,54 @@ export const ReagraphStage = forwardRef<
   useEffect(() => () => window.clearTimeout(later.current), []);
 
   useEffect(() => {
-    if (placedEpoch === 0) return;
+    if (placedEpoch === 0 || !fitAfterPlace.current) return;
+    fitAfterPlace.current = false;
     window.clearTimeout(later.current);
     later.current = window.setTimeout(() => {
       canvasRef.current?.fitNodesInView();
     }, 80);
   }, [placedEpoch]);
 
+  const rememberPosition = (
+    id: string,
+    x: number,
+    y: number,
+    z: number,
+    r: number,
+  ) => {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    const previous = livePositions.current.get(id);
+    livePositions.current.set(id, {
+      x,
+      y,
+      z: Number.isFinite(z) ? z : 1,
+      r: r > 0 ? r : (previous?.r ?? 7),
+    });
+  };
+
+  const publishPositions = (
+    next: Map<string, { x: number; y: number; z: number }>,
+    fit: boolean,
+  ) => {
+    placed.current = next;
+    for (const [id, at] of next) {
+      const previous = livePositions.current.get(id);
+      livePositions.current.set(id, {
+        x: at.x,
+        y: at.y,
+        z: at.z,
+        r: previous?.r ?? 7,
+      });
+    }
+    fitAfterPlace.current = fit;
+    setPlacedEpoch((value) => value + 1);
+  };
+
   useImperativeHandle(ref, () => {
-    const whenSceneReady = (
-      run: (scene: NonNullable<ReturnType<typeof sceneScale>>) => void,
-    ) => {
+    const whenSceneReady = (run: (scene: SceneFrame) => void) => {
       const attempt = (left: number) => {
         const canvas = canvasRef.current;
-        const scene = canvas ? sceneScale(canvas) : undefined;
+        const scene = canvas ? sceneFrame(canvas) : undefined;
         if (scene) {
           run(scene);
           return;
@@ -148,57 +261,79 @@ export const ReagraphStage = forwardRef<
       attempt(10);
     };
 
+    const toScreen = (frame: SceneFrame, at: HeldPosition) => {
+      const projected = projectWorld(frame.camera, at.x, at.y, at.z);
+      const edge = projectWorld(frame.camera, at.x + at.r, at.y, at.z);
+      if (!projected || !edge) return;
+      const px = (projected.x * 0.5 + 0.5) * frame.width;
+      const py = (1 - (projected.y * 0.5 + 0.5)) * frame.height;
+      const ex = (edge.x * 0.5 + 0.5) * frame.width;
+      const ey = (1 - (edge.y * 0.5 + 0.5)) * frame.height;
+      return {
+        x: px,
+        y: py,
+        r: Math.max(Math.hypot(ex - px, ey - py), 1),
+      };
+    };
+
+    const scenePoints = (frame: SceneFrame) => {
+      const ids = frame.graph.nodes();
+      if (ids.length === 0) return;
+      const points = [];
+      for (const id of ids) {
+        const at = livePositions.current.get(id);
+        if (!at) return;
+        const screen = toScreen(frame, at);
+        if (!screen) return;
+        points.push({ id, ...screen });
+      }
+      return points;
+    };
+
+    const commitScenePoints = (
+      frame: SceneFrame,
+      points: { id: string; x: number; y: number }[],
+      fit: boolean,
+    ) => {
+      const next = new Map(placed.current);
+      for (const point of points) {
+        const current = livePositions.current.get(point.id);
+        const z = current?.z ?? 1;
+        const world = screenToPlane(
+          frame.camera,
+          point.x,
+          point.y,
+          frame.width,
+          frame.height,
+          z,
+        );
+        if (!world) return;
+        next.set(point.id, { x: world.x, y: world.y, z });
+        if (!frame.graph.hasNode(point.id)) continue;
+        frame.graph.mergeNodeAttributes(point.id, {
+          x: world.x,
+          y: world.y,
+          fx: world.x,
+          fy: world.y,
+        });
+      }
+      // The force layout ignores graphology x/y. The scene reads this map.
+      publishPositions(next, fit);
+    };
+
     return {
       arrange(gapPx: number) {
-        whenSceneReady(({ graph, worldPerPixel }) => {
-          const points = graph.mapNodes((id) => {
-            const attrs = graph.getNodeAttributes(id) as {
-              x?: number;
-              y?: number;
-            };
-            return {
-              id,
-              x: (attrs.x || 0) / worldPerPixel,
-              y: (attrs.y || 0) / worldPerPixel,
-              r: 8,
-            };
-          });
-          if (points.length === 0) return;
-          const separated = separatePoints(points, gapPx);
-          for (const point of separated) {
-            graph.mergeNodeAttributes(point.id, {
-              x: point.x * worldPerPixel,
-              y: point.y * worldPerPixel,
-              fx: point.x * worldPerPixel,
-              fy: point.y * worldPerPixel,
-            });
-          }
+        whenSceneReady((frame) => {
+          const points = scenePoints(frame);
+          if (!points || points.length === 0) return;
+          commitScenePoints(frame, separatePoints(points, gapPx), false);
         });
       },
       shrink(gapPx: number) {
-        whenSceneReady(({ graph, worldPerPixel }) => {
-          const points = graph.mapNodes((id) => {
-            const attrs = graph.getNodeAttributes(id) as {
-              x?: number;
-              y?: number;
-            };
-            return {
-              id,
-              x: (attrs.x || 0) / worldPerPixel,
-              y: (attrs.y || 0) / worldPerPixel,
-              r: 8,
-            };
-          });
-          if (points.length === 0) return;
-          const shrunk = shrinkPoints(points, gapPx);
-          for (const point of shrunk) {
-            graph.mergeNodeAttributes(point.id, {
-              x: point.x * worldPerPixel,
-              y: point.y * worldPerPixel,
-              fx: point.x * worldPerPixel,
-              fy: point.y * worldPerPixel,
-            });
-          }
+        whenSceneReady((frame) => {
+          const points = scenePoints(frame);
+          if (!points || points.length === 0) return;
+          commitScenePoints(frame, shrinkPoints(points, gapPx), false);
         });
       },
       arrangeLayout(kind: LayoutKind, gapPx: number) {
@@ -227,17 +362,16 @@ export const ReagraphStage = forwardRef<
           }
           const cx = (minX + maxX) / 2;
           const cy = (minY + maxY) / 2;
-          const next = new Map<string, { x: number; y: number }>();
+          const next = new Map<string, { x: number; y: number; z: number }>();
           for (const point of laid) {
             // Layout y grows downward. This scene's y grows upward.
             const x = point.x - cx;
             const y = -(point.y - cy);
-            next.set(point.id, { x, y });
+            next.set(point.id, { x, y, z: 1 });
             if (!graph.hasNode(point.id)) continue;
             graph.mergeNodeAttributes(point.id, { x, y, fx: x, fy: y });
           }
-          placed.current = next;
-          setPlacedEpoch((value) => value + 1);
+          publishPositions(next, true);
         });
       },
       center() {
@@ -291,17 +425,32 @@ export const ReagraphStage = forwardRef<
           onEdgeContextMenu={(edge) => {
             if (edge) onEdgeContextMenu(edge.id);
           }}
-          renderNode={({ node, ...rest }) =>
-            logoIds.has(node.id) && (node as ViewNode).icon ? (
+          renderNode={({ node, size, ...rest }) => {
+            const position = (
+              node as { position?: { x?: number; y?: number; z?: number } }
+            ).position;
+            if (
+              typeof position?.x === "number" &&
+              typeof position.y === "number"
+            )
+              rememberPosition(
+                node.id,
+                position.x,
+                position.y,
+                typeof position.z === "number" ? position.z : 1,
+                typeof size === "number" ? size : 7,
+              );
+            return logoIds.has(node.id) && (node as ViewNode).icon ? (
               <SphereWithIcon
                 {...rest}
+                size={size}
                 node={node}
                 image={(node as ViewNode).icon || ""}
               />
             ) : (
-              <Sphere {...rest} node={node} />
-            )
-          }
+              <Sphere {...rest} size={size} node={node} />
+            );
+          }}
         />
       )}
     </div>
