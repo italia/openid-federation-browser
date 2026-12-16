@@ -49,7 +49,7 @@ describe("view history", () => {
     ).toEqual(["a", "b"]);
   });
 
-  it("keeps at most six commands", () => {
+  it("keeps at most the history limit", () => {
     let history = emptyViewHistory();
     for (let index = 0; index < VIEW_HISTORY_LIMIT + 1; index += 1)
       history = pushViewCommand(history, move("n", index, index + 1));

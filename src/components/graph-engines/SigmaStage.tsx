@@ -476,6 +476,14 @@ export const SigmaStage = forwardRef<
       }, 0);
     });
 
+    renderer.on("nodeDragStart", () => {
+      const shot = new Map<string, ViewPoint>();
+      graph.forEachNode((id) => {
+        const at = graph.getNodeAttributes(id) as { x: number; y: number };
+        shot.set(id, { x: at.x, y: at.y });
+      });
+      dragBefore.current = shot;
+    });
     renderer.on("nodeDragEnd", ({ allDraggedNodes }) => {
       const beforeDrag = dragBefore.current;
       dragBefore.current = null;
@@ -487,12 +495,14 @@ export const SigmaStage = forwardRef<
       const before = new Map<string, ViewPoint>();
       const after = new Map<string, ViewPoint>();
       for (const id of allDraggedNodes) {
+        if (!graph.hasNode(id)) continue;
         const at = graph.getNodeAttributes(id) as { x: number; y: number };
-        const from = beforeDrag?.get(id) ?? positions.current.get(id);
-        positions.current.set(id, { x: at.x, y: at.y });
+        const next = { x: at.x, y: at.y };
+        const from = beforeDrag?.get(id);
+        positions.current.set(id, next);
         if (!from) continue;
         before.set(id, { x: from.x, y: from.y });
-        after.set(id, { x: at.x, y: at.y });
+        after.set(id, next);
       }
       emitMoveRef.current(before, after);
     });
@@ -590,13 +600,6 @@ export const SigmaStage = forwardRef<
     element.addEventListener("pointermove", move, true);
     element.addEventListener("pointerup", up, true);
     element.addEventListener("pointercancel", up, true);
-    const rememberDrag = (event: PointerEvent) => {
-      if (event.button !== 0) return;
-      const shot = new Map<string, ViewPoint>();
-      positions.current.forEach((at, id) => shot.set(id, { x: at.x, y: at.y }));
-      dragBefore.current = shot;
-    };
-    element.addEventListener("pointerdown", rememberDrag, true);
 
     const crop = () => {
       const { width, height } = renderer.getDimensions();
@@ -627,7 +630,6 @@ export const SigmaStage = forwardRef<
       element.removeEventListener("pointermove", move, true);
       element.removeEventListener("pointerup", up, true);
       element.removeEventListener("pointercancel", up, true);
-      element.removeEventListener("pointerdown", rememberDrag, true);
       box.remove();
       stopRenderer();
     };
@@ -649,7 +651,7 @@ export const SigmaStage = forwardRef<
         x: number;
         y: number;
       };
-      positions.current.set(node.id, current);
+      positions.current.set(node.id, { x: current.x, y: current.y });
       const selected = selections.includes(node.id);
       graph.mergeNodeAttributes(node.id, {
         size: node.collapsedChildren ? 14 : selected ? 11 : 8,

@@ -43,11 +43,67 @@ type SceneFrame = {
 
 type HeldPosition = { x: number; y: number; z: number; r: number };
 
+type CameraShot = {
+  px: number;
+  py: number;
+  pz: number;
+  tx: number;
+  ty: number;
+  tz: number;
+};
+
+type CameraControlsLike = {
+  camera?: { position: { x: number; y: number; z: number } };
+  getTarget?: (target: { x: number; y: number; z: number }) => unknown;
+  setLookAt?: (
+    px: number,
+    py: number,
+    pz: number,
+    tx: number,
+    ty: number,
+    tz: number,
+    enableTransition?: boolean,
+  ) => unknown;
+};
+
 // Reagraph treats z = 0 as missing (`position.z || 1`) and the force layout
 // gives every node its own depth. Spacing in screen pixels and writing each
 // node back onto its own depth makes the next click a different move.
 const PLANE_Z = 1;
 const MESH_RADIUS = 7;
+
+const captureCamera = (canvas: GraphCanvasRef | null): CameraShot | null => {
+  const controls = canvas?.getControls() as CameraControlsLike | undefined;
+  const position = controls?.camera?.position;
+  if (!position || typeof controls.getTarget !== "function") return null;
+  const target = { x: 0, y: 0, z: 0 };
+  controls.getTarget(target);
+  return {
+    px: position.x,
+    py: position.y,
+    pz: position.z,
+    tx: target.x,
+    ty: target.y,
+    tz: target.z,
+  };
+};
+
+const restoreCamera = (
+  canvas: GraphCanvasRef | null,
+  shot: CameraShot | null,
+) => {
+  if (!shot) return;
+  const controls = canvas?.getControls() as CameraControlsLike | undefined;
+  controls?.setLookAt?.(
+    shot.px,
+    shot.py,
+    shot.pz,
+    shot.tx,
+    shot.ty,
+    shot.tz,
+    false,
+  );
+};
 
 type NodeClick = {
   nativeEvent?: Event & { clientX?: number; clientY?: number };
@@ -169,12 +225,13 @@ const diffPositions = (
     const toScreen = frame
       ? nodeScreen(frame, { x: to.x, y: to.y, z: toZ, r: 1 })
       : undefined;
-    const apart =
+    const world = Math.hypot(to.x - from.x, to.y - from.y);
+    const screen =
       fromScreen && toScreen
-        ? Math.hypot(toScreen.x - fromScreen.x, toScreen.y - fromScreen.y) >=
-          0.5
-        : Math.hypot(to.x - from.x, to.y - from.y) >= 0.5;
-    if (!apart) continue;
+        ? Math.hypot(toScreen.x - fromScreen.x, toScreen.y - fromScreen.y)
+        : world;
+    // The camera read can miss a drag that the world coordinates already show.
+    if (screen < 0.5 && world < 1) continue;
     changes.push({
       id,
       from: copyPoint(from, fromZ),
@@ -245,6 +302,13 @@ export const ReagraphStage = forwardRef<
   const acceptLive = useRef(true);
   const fitAfterPlace = useRef(false);
   const [placedEpoch, setPlacedEpoch] = useState(0);
+  // Reagraph only rebuilds meshes from getNodePosition when its node list
+  // changes. After a drag the layout effect skips that rebuild, so a new
+  // array is what makes undo and redo reach the canvas.
+  const layoutNodes = useMemo(
+    () => (placedEpoch === 0 ? nodes : nodes.map((node) => ({ ...node }))),
+    [nodes, placedEpoch],
+  );
   const layoutOverrides = useMemo(
     () =>
       placedEpoch === 0
@@ -316,6 +380,16 @@ export const ReagraphStage = forwardRef<
     }, 80);
   }, [placedEpoch]);
 
+  useEffect(() => {
+    const shot = cameraShot.current;
+    if (!shot) return;
+    cameraShot.current = null;
+    const timer = window.setTimeout(() => {
+      restoreCamera(canvasRef.current, shot);
+    }, 40);
+    return () => window.clearTimeout(timer);
+  }, [epoch]);
+
   const finishClick = (native: Event) => {
     const current = clickGesture.current;
     if (!current || current.native !== native) return;
@@ -361,14 +435,15 @@ export const ReagraphStage = forwardRef<
       !!pinned &&
       Math.hypot(pinned.x - x, pinned.y - y) < 0.05 &&
       Math.abs((pinned.z || PLANE_Z) - next.z) < 0.05;
+    livePositions.current.set(id, next);
     if (pinned && !acceptLive.current) {
       if (caughtUp) acceptLive.current = true;
-      else return;
+      return;
     }
-    livePositions.current.set(id, next);
-    if (pinned && acceptLive.current && !caughtUp)
-      placed.current.set(id, { x, y, z: next.z });
+    if (pinned && !caughtUp) placed.current.set(id, { x, y, z: next.z });
   };
+
+  const cameraShot = useRef<CameraShot | null>(null);
 
   const publishPositions = (
     next: Map<string, { x: number; y: number; z: number }>,
@@ -386,17 +461,29 @@ export const ReagraphStage = forwardRef<
       });
     }
     fitAfterPlace.current = fit;
+    // Reagraph keeps the drop in its WebGL store. Remounting with the pin
+    // already set is what makes undo and redo move the meshes.
+    cameraShot.current = captureCamera(canvasRef.current);
     setPlacedEpoch((value) => value + 1);
+    setEpoch((value) => value + 1);
   };
 
-  const snapshotPositions = (): Map<string, ViewPoint> => {
-    const source =
-      placed.current.size > 0 ? placed.current : livePositions.current;
+  const shotOf = (
+    source: ReadonlyMap<string, { x: number; y: number; z?: number }>,
+  ): Map<string, ViewPoint> => {
     const shot = new Map<string, ViewPoint>();
     for (const [id, at] of source)
       shot.set(id, { x: at.x, y: at.y, z: at.z || PLANE_Z });
     return shot;
   };
+
+  const snapshotPositions = (): Map<string, ViewPoint> => {
+    const source =
+      placed.current.size > 0 ? placed.current : livePositions.current;
+    return shotOf(source);
+  };
+
+  const liveShot = (): Map<string, ViewPoint> => shotOf(livePositions.current);
 
   const emitMove = (
     before: ReadonlyMap<string, ViewPoint>,
@@ -408,36 +495,60 @@ export const ReagraphStage = forwardRef<
     if (changes.length > 0) onViewCommitRef.current?.(changes);
   };
 
+  // The last pointer move is painted after pointerup, so the history entry
+  // waits until that frame has copied the drop into the live positions.
+  const commitDragRef = useRef<(before: Map<string, ViewPoint>) => void>(
+    () => undefined,
+  );
+  commitDragRef.current = (before) => {
+    emitMove(before, liveShot());
+  };
+
   useEffect(() => {
     const element = root.current;
     if (!element) return;
+    let frame = 0;
+    let up: ((event: PointerEvent) => void) | null = null;
+    const stop = () => {
+      if (!up) return;
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+      up = null;
+    };
     const down = (event: PointerEvent) => {
       if (event.button !== 0) return;
-      dragBefore.current = snapshotPositions();
+      stop();
+      window.cancelAnimationFrame(frame);
+      const before = new Map<string, ViewPoint>();
+      for (const [id, at] of livePositions.current)
+        before.set(id, { x: at.x, y: at.y, z: at.z || PLANE_Z });
+      dragBefore.current = before;
+      up = () => {
+        stop();
+        const start = dragBefore.current;
+        dragBefore.current = null;
+        if (!start) return;
+        const baseline = resetBaseline.current;
+        if (baseline) {
+          resetBaseline.current = null;
+          emitMove(baseline, start);
+        }
+        frame = window.requestAnimationFrame(() => {
+          frame = window.requestAnimationFrame(() => {
+            commitDragRef.current(start);
+          });
+        });
+      };
+      window.addEventListener("pointerup", up, true);
+      window.addEventListener("pointercancel", up, true);
     };
     element.addEventListener("pointerdown", down, true);
-    return () => element.removeEventListener("pointerdown", down, true);
+    return () => {
+      stop();
+      window.cancelAnimationFrame(frame);
+      element.removeEventListener("pointerdown", down, true);
+    };
   }, []);
-
-  const finishDrag = (id: string) => {
-    const beforeAll = dragBefore.current;
-    dragBefore.current = null;
-    const from = beforeAll?.get(id);
-    const baseline = resetBaseline.current;
-    if (baseline && beforeAll) {
-      resetBaseline.current = null;
-      emitMove(baseline, beforeAll);
-    }
-    if (!from) return;
-    window.requestAnimationFrame(() => {
-      const at = livePositions.current.get(id) ?? placed.current.get(id);
-      if (!at) return;
-      emitMove(
-        new Map([[id, from]]),
-        new Map([[id, { x: at.x, y: at.y, z: at.z || PLANE_Z }]]),
-      );
-    });
-  };
 
   useImperativeHandle(ref, () => {
     const whenSceneReady = (run: (scene: SceneFrame) => void) => {
@@ -663,6 +774,8 @@ export const ReagraphStage = forwardRef<
     <div
       ref={root}
       data-testid="graph-canvas"
+      data-view-epoch={epoch}
+      data-placed-epoch={placedEpoch}
       style={{ position: "absolute", inset: 0 }}
     >
       {lost ? (
@@ -676,7 +789,7 @@ export const ReagraphStage = forwardRef<
         <GraphCanvas
           key={epoch}
           ref={canvasRef}
-          nodes={nodes}
+          nodes={layoutNodes}
           edges={edges}
           selections={selections}
           actives={actives}
@@ -715,7 +828,6 @@ export const ReagraphStage = forwardRef<
           lassoType="node"
           onLassoEnd={onLassoEnd}
           draggable
-          onNodeDragged={(node) => finishDrag(node.id)}
           onNodeContextMenu={(node) => onNodeContextMenu(node.id)}
           onEdgeContextMenu={(edge) => {
             if (edge) onEdgeContextMenu(edge.id);

@@ -2,7 +2,7 @@ import { GraphEdge, GraphNode } from "../graph-data/types";
 import { ViewMoveChange, ViewPoint } from "./types";
 
 /** How many viewport commands stay in memory. */
-export const VIEW_HISTORY_LIMIT = 6;
+export const VIEW_HISTORY_LIMIT = 33;
 
 export interface ViewMove {
   kind: "move";

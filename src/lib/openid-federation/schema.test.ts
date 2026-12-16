@@ -83,11 +83,25 @@ describe("schema validators", () => {
   });
 
   it("rejects subordinate-only claims in an entity configuration", async () => {
-    const [valid] = await validateEntityConfigurationSchema({
+    const [valid, errors] = await validateEntityConfigurationSchema({
       ...federationEntity,
       source_endpoint: "https://ta.example/fetch",
     });
     expect(valid).toBe(false);
+    expect(errors).toBe(
+      "must not contain subordinate-only claim(s): source_endpoint",
+    );
+  });
+
+  it("names constraints when an entity configuration uses that subordinate-only claim", async () => {
+    const [valid, errors] = await validateEntityConfigurationSchema({
+      ...federationEntity,
+      constraints: { max_path_length: 1 },
+    });
+    expect(valid).toBe(false);
+    expect(errors).toBe(
+      "must not contain subordinate-only claim(s): constraints",
+    );
   });
 
   it("requires trust_mark_type when trust marks are present", async () => {

@@ -1,4 +1,8 @@
-import Ajv, { type AnySchema, type ValidateFunction } from "ajv";
+import Ajv, {
+  type AnySchema,
+  type ErrorObject,
+  type ValidateFunction,
+} from "ajv";
 import addFormats from "ajv-formats";
 import headerEntityConfiguration from "./schemas/headerEntityConfiguration.schema.json";
 import subordinateStatement from "./schemas/subordinateStatement.schema.json";
@@ -13,6 +17,65 @@ const avj = new Ajv({
 });
 
 addFormats(avj);
+
+/** Claims allowed only in Subordinate Statements (OpenID Federation 1.0 §3.1.3). */
+const SUBORDINATE_ONLY_CLAIMS = [
+  "metadata_policy",
+  "metadata_policy_crit",
+  "constraints",
+  "source_endpoint",
+] as const;
+
+const pathLabel = (instancePath: string) =>
+  instancePath ? instancePath.replace(/^\//, "").replace(/\//g, ".") : "data";
+
+const formatNotError = (error: ErrorObject): string | undefined => {
+  const schema = error.schema;
+  if (!schema || typeof schema !== "object") return undefined;
+
+  const notSchema = schema as Record<string, unknown>;
+  if (Array.isArray(notSchema.anyOf)) {
+    const present = SUBORDINATE_ONLY_CLAIMS.filter((claim) => {
+      const data = error.data;
+      return (
+        data !== null &&
+        typeof data === "object" &&
+        !Array.isArray(data) &&
+        claim in data
+      );
+    });
+    if (present.length > 0) {
+      return `must not contain subordinate-only claim(s): ${present.join(", ")}`;
+    }
+  }
+
+  const label = pathLabel(error.instancePath);
+  if ("const" in notSchema) {
+    return `${label} must not be ${JSON.stringify(notSchema.const)}`;
+  }
+  if (Array.isArray(notSchema.enum)) {
+    return `${label} must not be one of: ${notSchema.enum
+      .map((value) => JSON.stringify(value))
+      .join(", ")}`;
+  }
+
+  return undefined;
+};
+
+const formatSchemaErrors = (
+  errors: ErrorObject[] | null | undefined,
+): string | undefined => {
+  if (!errors?.length) return undefined;
+
+  const messages = errors.map((error) => {
+    if (error.keyword === "not") {
+      return formatNotError(error) ?? avj.errorsText([error]);
+    }
+    return avj.errorsText([error]);
+  });
+
+  return [...new Set(messages)].join(", ");
+};
 
 type EntityConfigurationSchemaDocument = {
   title?: string;
@@ -92,7 +155,7 @@ export const validateHeaderEntityConfiguration = async (
     return [true, undefined];
   }
 
-  return [false, avj.errorsText(headerEntityConfigurationValidator.errors)];
+  return [false, formatSchemaErrors(headerEntityConfigurationValidator.errors)];
 };
 
 export const validateEntityConfigurationSchema = async (
@@ -113,7 +176,7 @@ export const validateEntityConfigurationSchema = async (
     return [true, undefined];
   }
 
-  return [false, avj.errorsText(validator.errors)];
+  return [false, formatSchemaErrors(validator.errors)];
 };
 
 export const validateHeaderTrustMark = async (
@@ -125,7 +188,7 @@ export const validateHeaderTrustMark = async (
     return [true, undefined];
   }
 
-  return [false, avj.errorsText(headerTrustMarkValidator.errors)];
+  return [false, formatSchemaErrors(headerTrustMarkValidator.errors)];
 };
 
 export const validateTrustMark = async (
@@ -137,7 +200,7 @@ export const validateTrustMark = async (
     return [true, undefined];
   }
 
-  return [false, avj.errorsText(trustMarkValidator.errors)];
+  return [false, formatSchemaErrors(trustMarkValidator.errors)];
 };
 
 export const validateSubordinateStatementSchema = async (
@@ -149,5 +212,5 @@ export const validateSubordinateStatementSchema = async (
     return [true, undefined];
   }
 
-  return [false, avj.errorsText(subordinateStatementValidator.errors)];
+  return [false, formatSchemaErrors(subordinateStatementValidator.errors)];
 };
