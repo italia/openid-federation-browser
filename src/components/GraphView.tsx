@@ -5,7 +5,6 @@ import { InputModalAtom } from "../atoms/InputModal";
 import { GraphControlMenuAtom } from "../atoms/GraphControlMenu";
 import { FormattedMessage } from "react-intl";
 import styles from "../css/BodyComponent.module.css";
-import headerStyle from "../css/Header.module.css";
 import { GraphSessionProvider, useGraphSession } from "./GraphSession";
 import { GraphStage } from "./graph-engines/GraphStage";
 import { GraphViewportHandle } from "../lib/graph-view/types";
@@ -197,55 +196,26 @@ const GraphViewBody = () => {
             onViewCommit={session.onViewCommit}
           />
         </div>
-      </div>
-      <div
-        id="notification"
-        style={{
-          display: "none",
-          zIndex: 9,
-          position: "absolute",
-          bottom: 20,
-          right: 15,
-          padding: 1,
-          color: "white",
-        }}
-      >
-        <span className="badge bg-success">{session.notification}</span>
-      </div>
-      <div
-        style={{
-          zIndex: 9,
-          userSelect: "none",
-          position: "absolute",
-          bottom: 0,
-          right: 0,
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "flex-end",
-          gap: 4,
-        }}
-      >
-        {drawn.omitted > 0 && (
-          <div style={{ background: "rgba(0, 0, 0, .5)", color: "white" }}>
-            <span className={headerStyle.headerText} style={{ margin: 5 }}>
+        <div className={styles.graphHints}>
+          <div id="notification" className={styles.graphNotification}>
+            <span className="badge bg-success">{session.notification}</span>
+          </div>
+          {drawn.omitted > 0 && (
+            <div className={styles.graphHint}>
               <FormattedMessage
                 id="render_budget"
                 values={{ omitted: drawn.omitted }}
               />
-            </span>
-          </div>
-        )}
-        {clusters && (
-          <div style={{ background: "rgba(0, 0, 0, .5)", color: "white" }}>
-            <span className={headerStyle.headerText} style={{ margin: 5 }}>
+            </div>
+          )}
+          {clusters && (
+            <div className={styles.graphHint}>
               <FormattedMessage id="cluster_info" />
-            </span>
-          </div>
-        )}
-        <div style={{ background: "rgba(0, 0, 0, .5)", color: "white" }}>
-          <span className={headerStyle.headerText} style={{ margin: 5 }}>
+            </div>
+          )}
+          <div className={styles.graphHint}>
             <FormattedMessage id="drag_info" />
-          </span>
+          </div>
         </div>
       </div>
     </>

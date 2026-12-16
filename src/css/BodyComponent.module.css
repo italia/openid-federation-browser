@@ -17,6 +17,7 @@
 }
 
 .graphAtom {
+  --viewport-controls-width: 20rem;
   position: relative;
   flex: 1 1 auto;
   align-self: stretch;
@@ -72,7 +73,7 @@
   right: 8px;
   bottom: 8px;
   box-sizing: border-box;
-  width: 20rem;
+  width: var(--viewport-controls-width);
   display: flex;
   flex-direction: column;
   padding: 0;
@@ -86,6 +87,39 @@
 
 .viewportControlsCollapsed {
   bottom: auto;
+}
+
+.graphHints {
+  z-index: 8;
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  right: calc(var(--viewport-controls-width) + 16px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  pointer-events: none;
+  user-select: none;
+}
+
+.graphAtom:has(.viewportControlsCollapsed) .graphHints {
+  right: 8px;
+}
+
+.graphHint {
+  max-width: min(36rem, 100%);
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 300;
+  padding: 5px;
+}
+
+.graphNotification {
+  display: none;
+  padding: 1px;
+  color: #fff;
 }
 
 .viewportControlsHeader {
