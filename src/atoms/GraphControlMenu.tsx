@@ -163,16 +163,19 @@ export const GraphControlMenuAtom = ({
           disabled={!canRemoveSelected}
           data-testid="remove-selected-button"
         >
-          <div className="row align-items-start">
-            <div className="col-3">
+          <div className="row flex-nowrap align-items-center">
+            <div className="col-auto">
               <IconAtom
                 iconID="#it-minus"
                 className="icon-sm icon-white"
                 isRounded={false}
               />
             </div>
-            <div className="col-md-auto">
-              <span className="titillium-web-bold" style={{ fontSize: "14px" }}>
+            <div className="col-auto">
+              <span
+                className="titillium-web-bold"
+                style={{ fontSize: "14px", whiteSpace: "nowrap" }}
+              >
                 <FormattedMessage id="remove_selected_nodes" />
               </span>
             </div>
@@ -185,16 +188,19 @@ export const GraphControlMenuAtom = ({
           disabled={!canRemoveSelected}
           data-testid="remove-selected-subordinates-button"
         >
-          <div className="row align-items-start">
-            <div className="col-3">
+          <div className="row flex-nowrap align-items-center">
+            <div className="col-auto">
               <IconAtom
                 iconID="#it-minus"
                 className="icon-sm icon-white"
                 isRounded={false}
               />
             </div>
-            <div className="col text-start">
-              <span className="titillium-web-bold" style={{ fontSize: "14px" }}>
+            <div className="col-auto">
+              <span
+                className="titillium-web-bold"
+                style={{ fontSize: "14px", whiteSpace: "nowrap" }}
+              >
                 <FormattedMessage id="remove_selected_nodes_subordinates" />
               </span>
             </div>
