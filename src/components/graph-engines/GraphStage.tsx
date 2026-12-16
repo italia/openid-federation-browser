@@ -1,8 +1,9 @@
 import React, { forwardRef } from "react";
 import {
   GraphViewportHandle,
-  ViewEngineId,
   ViewEdge,
+  ViewEngineId,
+  ViewMoveChange,
   ViewNode,
 } from "../../lib/graph-view/types";
 import { ReagraphStage } from "./ReagraphStage";
@@ -21,6 +22,7 @@ export interface GraphStageProps {
   onNodeContextMenu: (id: string) => void;
   onEdgeContextMenu: (id: string) => void;
   onLassoEnd: (ids: string[]) => void;
+  onViewCommit?: (changes: ViewMoveChange[]) => void;
 }
 
 export const GraphStage = forwardRef<GraphViewportHandle, GraphStageProps>(

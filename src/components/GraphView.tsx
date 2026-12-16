@@ -150,6 +150,10 @@ const GraphViewBody = () => {
             onLayout={session.layoutNodes}
             onResetArrangement={session.resetArrangement}
             onCenter={session.centerView}
+            canUndo={session.canUndo}
+            canRedo={session.canRedo}
+            onUndo={session.undo}
+            onRedo={session.redo}
             engine={session.engine}
             onEngineChange={session.setEngine}
           />
@@ -190,6 +194,7 @@ const GraphViewBody = () => {
               session.holdRevealed(next);
               session.setSelections(next);
             }}
+            onViewCommit={session.onViewCommit}
           />
         </div>
       </div>

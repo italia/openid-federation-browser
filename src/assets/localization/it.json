@@ -216,5 +216,9 @@
   "view_engine": "Motore della vista",
   "viewport_commands": "Comandi della vista",
   "collapse_viewport_commands": "Comprimi i comandi della vista",
-  "expand_viewport_commands": "Espandi i comandi della vista"
+  "expand_viewport_commands": "Espandi i comandi della vista",
+  "undo": "Annulla",
+  "redo": "Ripeti",
+  "undo_shortcut": "Annulla (Ctrl+Z)",
+  "redo_shortcut": "Ripeti (Ctrl+Maiusc+Z)"
 }

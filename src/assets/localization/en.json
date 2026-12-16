@@ -216,5 +216,9 @@
   "view_engine": "View engine",
   "viewport_commands": "View commands",
   "collapse_viewport_commands": "Collapse view commands",
-  "expand_viewport_commands": "Expand view commands"
+  "expand_viewport_commands": "Expand view commands",
+  "undo": "Undo",
+  "redo": "Redo",
+  "undo_shortcut": "Undo (Ctrl+Z)",
+  "redo_shortcut": "Redo (Ctrl+Shift+Z)"
 }

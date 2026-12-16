@@ -75,8 +75,22 @@ import {
   GraphViewportHandle,
   LayoutKind,
   ViewEngineId,
+  ViewMoveChange,
+  ViewPoint,
 } from "../lib/graph-view/types";
 import { LiveGraph, PUBLISH_MS } from "../lib/graph-view/liveGraph";
+import {
+  canRedoHistory,
+  canUndoHistory,
+  emptyViewHistory,
+  pushViewCommand,
+  redoHistory,
+  undoHistory,
+  ViewCommand,
+  ViewHistory,
+  ViewMove,
+  ViewRemoval,
+} from "../lib/graph-view/history";
 import { indexToGraph, isSessionIndex } from "../lib/graph-view/session";
 import {
   claimPendingAddition,
@@ -154,6 +168,11 @@ export interface GraphSessionValue {
   clearViewport: () => void;
   updating: boolean;
   onUpdateFederation: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  undo: () => void;
+  redo: () => void;
+  onViewCommit: (changes: ViewMoveChange[]) => void;
 }
 
 interface FederationUpdateRun {
@@ -218,6 +237,57 @@ export const GraphSessionProvider = ({
   const intl = useIntl();
   const viewportRef = useRef<GraphViewportHandle | null>(null);
   const gapRef = useRef(readStoredGap());
+  const [viewHistory, setViewHistory] = useState<ViewHistory>(emptyViewHistory);
+  const viewHistoryRef = useRef(viewHistory);
+  viewHistoryRef.current = viewHistory;
+  const undoRef = useRef<() => void>(() => undefined);
+  const redoRef = useRef<() => void>(() => undefined);
+  const commitHistory = (next: ViewHistory) => {
+    viewHistoryRef.current = next;
+    setViewHistory(next);
+  };
+  const clearHistory = () => {
+    if (
+      viewHistoryRef.current.entries.length === 0 &&
+      viewHistoryRef.current.cursor === 0
+    )
+      return;
+    commitHistory(emptyViewHistory());
+  };
+  useEffect(() => {
+    const typing = (target: EventTarget | null) => {
+      if (!(target instanceof HTMLElement)) return false;
+      const tag = target.tagName;
+      return (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        target.isContentEditable
+      );
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || typing(event.target)) return;
+      const meta = event.ctrlKey || event.metaKey;
+      if (!meta || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (key === "z" && event.shiftKey) {
+        event.preventDefault();
+        redoRef.current();
+        return;
+      }
+      if (key === "z") {
+        event.preventDefault();
+        undoRef.current();
+        return;
+      }
+      if (key === "y" && !event.shiftKey) {
+        event.preventDefault();
+        redoRef.current();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const [logosVisible, setLogosVisible] = useState(true);
   const [engine, setEngineState] = useState<ViewEngineId>(() => {
     const stored = localStorage.getItem("view-engine");
@@ -411,6 +481,7 @@ export const GraphSessionProvider = ({
   updateGraphRef.current = updateGraph;
 
   const replaceGraph = (next: Graph) => {
+    clearHistory();
     liveRef.current.replace(next);
     arrangePending.current = next.nodes.length > 0;
     showGraph();
@@ -418,6 +489,7 @@ export const GraphSessionProvider = ({
   };
 
   const adoptGraph = (next: Graph) => {
+    clearHistory();
     liveRef.current.adopt(next);
     showGraph();
     markSession();
@@ -431,10 +503,10 @@ export const GraphSessionProvider = ({
     );
   }, []);
 
-  const scheduleArrange = () => {
+  const scheduleArrange = (record = false) => {
     window.clearTimeout(fitTimer.current);
     fitTimer.current = window.setTimeout(() => {
-      viewportRef.current?.arrange(gapRef.current);
+      viewportRef.current?.arrange(gapRef.current, record);
     }, 400);
   };
 
@@ -496,11 +568,46 @@ export const GraphSessionProvider = ({
     showNotification();
   };
 
-  const onNodesRemove = (entities: string[]) => {
+  const dropNodes = (entities: string[]) => {
     const ids = entities.filter((id) => id);
     if (ids.length === 0) return;
     updateGraph(_removeEntities(liveRef.current.graph, ids));
     afterRemoveRef.current(ids);
+  };
+
+  const rememberRemoval = (nodes: GraphNode[], edges: GraphEdge[]) => {
+    if (nodes.length === 0 && edges.length === 0) return;
+    const captured = viewportRef.current?.capturePositions();
+    const positions: { id: string; at: ViewPoint }[] = [];
+    for (const node of nodes) {
+      const at = captured?.get(node.id);
+      if (!at) continue;
+      positions.push({ id: node.id, at: { x: at.x, y: at.y, z: at.z } });
+    }
+    commitHistory(
+      pushViewCommand(viewHistoryRef.current, {
+        kind: "remove",
+        nodes: nodes.map((node) => ({ ...node })),
+        edges: edges.map((edge) => ({ ...edge })),
+        positions,
+      }),
+    );
+  };
+
+  const onNodesRemove = (entities: string[]) => {
+    const ids = entities.filter((id) => id);
+    if (ids.length === 0) return;
+    const removed = new Set(ids.map((id) => cleanEntityID(id)));
+    const graph = liveRef.current.graph;
+    rememberRemoval(
+      graph.nodes.filter((node) => removed.has(cleanEntityID(node.id))),
+      graph.edges.filter(
+        (edge) =>
+          removed.has(cleanEntityID(edge.source)) ||
+          removed.has(cleanEntityID(edge.target)),
+      ),
+    );
+    dropNodes(ids);
   };
 
   const onModalError: ModalErrorHandler = (details, logged) => {
@@ -552,9 +659,11 @@ export const GraphSessionProvider = ({
   };
 
   const onEdgeRemove = (id: string) => {
+    const edge = liveRef.current.graph.edges.find((item) => item.id === id);
+    if (edge) rememberRemoval([], [edge]);
     updateGraph({
       nodes: liveRef.current.graph.nodes,
-      edges: liveRef.current.graph.edges.filter((edge) => edge.id !== id),
+      edges: liveRef.current.graph.edges.filter((item) => item.id !== id),
     });
   };
 
@@ -1075,6 +1184,7 @@ export const GraphSessionProvider = ({
     sessionStorage.removeItem(TRUST_ANCHOR_URL_KEY);
     sessionStorage.removeItem(PENDING_ADDITION_KEY);
     viewportRef.current?.reset();
+    clearHistory();
     publishProgress();
   };
 
@@ -1585,6 +1695,81 @@ export const GraphSessionProvider = ({
     return [...ids];
   }, [pinnedReveal, filterReveal]);
 
+  const applyMove = (command: ViewMove, direction: "undo" | "redo") => {
+    const points = new Map<string, ViewPoint>();
+    for (const change of command.changes)
+      points.set(change.id, direction === "undo" ? change.from : change.to);
+    viewportRef.current?.applyPositions(points);
+  };
+
+  const restoreRemoval = (command: ViewRemoval) => {
+    const points = new Map<string, ViewPoint>();
+    for (const position of command.positions)
+      points.set(position.id, position.at);
+    viewportRef.current?.applyPositions(points);
+    const current = liveRef.current.graph;
+    const haveNodes = new Set(
+      current.nodes.map((node) => cleanEntityID(node.id)),
+    );
+    const haveEdges = new Set(current.edges.map((edge) => edge.id));
+    const nodes = current.nodes.slice();
+    const edges = current.edges.slice();
+    for (const node of command.nodes) {
+      if (!haveNodes.has(cleanEntityID(node.id))) nodes.push(node);
+    }
+    for (const edge of command.edges) {
+      if (!haveEdges.has(edge.id)) edges.push(edge);
+    }
+    liveRef.current.diff({ nodes, edges });
+    showGraph();
+    scheduleFlush();
+  };
+
+  const replayRemoval = (command: ViewRemoval) => {
+    if (command.nodes.length > 0) {
+      dropNodes(command.nodes.map((node) => node.id));
+      return;
+    }
+    if (command.edges.length === 0) return;
+    const drop = new Set(command.edges.map((edge) => edge.id));
+    updateGraph({
+      nodes: liveRef.current.graph.nodes,
+      edges: liveRef.current.graph.edges.filter((edge) => !drop.has(edge.id)),
+    });
+  };
+
+  const applyCommand = (command: ViewCommand, direction: "undo" | "redo") => {
+    if (command.kind === "move") {
+      applyMove(command, direction);
+      return;
+    }
+    if (direction === "undo") restoreRemoval(command);
+    else replayRemoval(command);
+  };
+
+  const undo = () => {
+    const step = undoHistory(viewHistoryRef.current);
+    if (!step) return;
+    commitHistory(step.history);
+    applyCommand(step.command, "undo");
+  };
+
+  const redo = () => {
+    const step = redoHistory(viewHistoryRef.current);
+    if (!step) return;
+    commitHistory(step.history);
+    applyCommand(step.command, "redo");
+  };
+  undoRef.current = undo;
+  redoRef.current = redo;
+
+  const onViewCommit = (changes: ViewMoveChange[]) => {
+    if (changes.length === 0) return;
+    commitHistory(
+      pushViewCommand(viewHistoryRef.current, { kind: "move", changes }),
+    );
+  };
+
   const value: GraphSessionValue = {
     viewportRef,
     nodes,
@@ -1602,13 +1787,14 @@ export const GraphSessionProvider = ({
       viewportRef.current?.arrangeLayout(kind, gapRef.current),
     resetArrangement: () => {
       viewportRef.current?.resetArrangement();
-      scheduleArrange();
+      scheduleArrange(true);
     },
     centerView: () => viewportRef.current?.center(),
     engine,
     setEngine: (next: ViewEngineId) => {
       localStorage.setItem("view-engine", next);
       setEngineState(next);
+      if (next !== engine) clearHistory();
     },
     expanded,
     revealed,
@@ -1812,6 +1998,11 @@ export const GraphSessionProvider = ({
         }
       })();
     },
+    canUndo: canUndoHistory(viewHistory),
+    canRedo: canRedoHistory(viewHistory),
+    undo,
+    redo,
+    onViewCommit,
   };
 
   return (

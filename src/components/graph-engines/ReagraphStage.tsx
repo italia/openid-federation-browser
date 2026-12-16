@@ -19,7 +19,9 @@ import {
   GraphViewportHandle,
   LayoutKind,
   ViewEdge,
+  ViewMoveChange,
   ViewNode,
+  ViewPoint,
 } from "../../lib/graph-view/types";
 import { WebglLost } from "./WebglLost";
 
@@ -144,6 +146,44 @@ function sceneFrame(canvas: GraphCanvasRef): SceneFrame | undefined {
   return { graph, camera, width, height };
 }
 
+const copyPoint = (at: ViewPoint, z: number): ViewPoint => ({
+  x: at.x,
+  y: at.y,
+  z,
+});
+
+const diffPositions = (
+  frame: SceneFrame | undefined,
+  before: ReadonlyMap<string, ViewPoint>,
+  after: ReadonlyMap<string, ViewPoint>,
+): ViewMoveChange[] => {
+  const changes: ViewMoveChange[] = [];
+  for (const [id, to] of after) {
+    const from = before.get(id);
+    if (!from) continue;
+    const fromZ = from.z ?? PLANE_Z;
+    const toZ = to.z ?? PLANE_Z;
+    const fromScreen = frame
+      ? nodeScreen(frame, { x: from.x, y: from.y, z: fromZ, r: 1 })
+      : undefined;
+    const toScreen = frame
+      ? nodeScreen(frame, { x: to.x, y: to.y, z: toZ, r: 1 })
+      : undefined;
+    const apart =
+      fromScreen && toScreen
+        ? Math.hypot(toScreen.x - fromScreen.x, toScreen.y - fromScreen.y) >=
+          0.5
+        : Math.hypot(to.x - from.x, to.y - from.y) >= 0.5;
+    if (!apart) continue;
+    changes.push({
+      id,
+      from: copyPoint(from, fromZ),
+      to: copyPoint(to, toZ),
+    });
+  }
+  return changes;
+};
+
 export const ReagraphStage = forwardRef<
   GraphViewportHandle,
   {
@@ -158,6 +198,7 @@ export const ReagraphStage = forwardRef<
     onNodeContextMenu: (id: string) => void;
     onEdgeContextMenu: (id: string) => void;
     onLassoEnd: (ids: string[]) => void;
+    onViewCommit?: (changes: ViewMoveChange[]) => void;
   }
 >(function ReagraphStage(
   {
@@ -172,6 +213,7 @@ export const ReagraphStage = forwardRef<
     onNodeContextMenu,
     onEdgeContextMenu,
     onLassoEnd,
+    onViewCommit,
   },
   ref,
 ) {
@@ -194,6 +236,10 @@ export const ReagraphStage = forwardRef<
   const [lost, setLost] = useState(false);
   const placed = useRef(new Map<string, { x: number; y: number; z: number }>());
   const livePositions = useRef(new Map<string, HeldPosition>());
+  const resetBaseline = useRef<Map<string, ViewPoint> | null>(null);
+  const dragBefore = useRef<Map<string, ViewPoint> | null>(null);
+  const onViewCommitRef = useRef(onViewCommit);
+  onViewCommitRef.current = onViewCommit;
   // False while a commit is waiting for the scene to catch up, so a stale
   // render cannot write the previous coordinates back over the pin.
   const acceptLive = useRef(true);
@@ -343,6 +389,56 @@ export const ReagraphStage = forwardRef<
     setPlacedEpoch((value) => value + 1);
   };
 
+  const snapshotPositions = (): Map<string, ViewPoint> => {
+    const source =
+      placed.current.size > 0 ? placed.current : livePositions.current;
+    const shot = new Map<string, ViewPoint>();
+    for (const [id, at] of source)
+      shot.set(id, { x: at.x, y: at.y, z: at.z || PLANE_Z });
+    return shot;
+  };
+
+  const emitMove = (
+    before: ReadonlyMap<string, ViewPoint>,
+    after: ReadonlyMap<string, ViewPoint>,
+  ) => {
+    const canvas = canvasRef.current;
+    const frame = canvas ? sceneFrame(canvas) : undefined;
+    const changes = diffPositions(frame, before, after);
+    if (changes.length > 0) onViewCommitRef.current?.(changes);
+  };
+
+  useEffect(() => {
+    const element = root.current;
+    if (!element) return;
+    const down = (event: PointerEvent) => {
+      if (event.button !== 0) return;
+      dragBefore.current = snapshotPositions();
+    };
+    element.addEventListener("pointerdown", down, true);
+    return () => element.removeEventListener("pointerdown", down, true);
+  }, []);
+
+  const finishDrag = (id: string) => {
+    const beforeAll = dragBefore.current;
+    dragBefore.current = null;
+    const from = beforeAll?.get(id);
+    const baseline = resetBaseline.current;
+    if (baseline && beforeAll) {
+      resetBaseline.current = null;
+      emitMove(baseline, beforeAll);
+    }
+    if (!from) return;
+    window.requestAnimationFrame(() => {
+      const at = livePositions.current.get(id) ?? placed.current.get(id);
+      if (!at) return;
+      emitMove(
+        new Map([[id, from]]),
+        new Map([[id, { x: at.x, y: at.y, z: at.z || PLANE_Z }]]),
+      );
+    });
+  };
+
   useImperativeHandle(ref, () => {
     const whenSceneReady = (run: (scene: SceneFrame) => void) => {
       const attempt = (left: number) => {
@@ -436,15 +532,33 @@ export const ReagraphStage = forwardRef<
       publishPositions(next, false);
     };
 
+    const tracked = (
+      frame: SceneFrame,
+      points: { id: string; x: number; y: number; r: number }[],
+      next: { id: string; x: number; y: number }[],
+      record: boolean,
+    ) => {
+      const baseline = resetBaseline.current;
+      resetBaseline.current = null;
+      const before = baseline ?? snapshotPositions();
+      commitScenePoints(frame, points, next);
+      if (record || baseline) emitMove(before, snapshotPositions());
+    };
+
     return {
-      arrange(gapPx: number) {
+      arrange(gapPx: number, record = true) {
         whenPlotted((frame, points) => {
-          commitScenePoints(frame, points, separatePoints(points, gapPx));
+          tracked(frame, points, separatePoints(points, gapPx), record);
         });
       },
       shrink(gapPx: number) {
         whenPlotted((frame, points) => {
+          const baseline = resetBaseline.current;
+          resetBaseline.current = null;
+          if (baseline) emitMove(baseline, snapshotPositions());
+          const before = snapshotPositions();
           commitScenePoints(frame, points, shrinkPoints(points, gapPx));
+          emitMove(before, snapshotPositions());
         });
       },
       arrangeLayout(kind: LayoutKind, gapPx: number) {
@@ -495,10 +609,17 @@ export const ReagraphStage = forwardRef<
             if (!world) return;
             next.set(point.id, { x: world.x, y: world.y, z: PLANE_Z });
           }
+          const baseline = resetBaseline.current;
+          resetBaseline.current = null;
+          if (baseline) emitMove(baseline, snapshotPositions());
+          const before = snapshotPositions();
           publishPositions(next, false);
+          emitMove(before, snapshotPositions());
         });
       },
       resetArrangement() {
+        const shot = snapshotPositions();
+        resetBaseline.current = shot.size > 0 ? shot : null;
         window.clearTimeout(later.current);
         placed.current = new Map();
         livePositions.current = new Map();
@@ -517,6 +638,23 @@ export const ReagraphStage = forwardRef<
       },
       reset() {
         canvasRef.current?.resetControls(true);
+      },
+      capturePositions() {
+        return snapshotPositions();
+      },
+      applyPositions(points) {
+        const next = new Map<string, { x: number; y: number; z: number }>();
+        for (const [id, at] of livePositions.current)
+          next.set(id, { x: at.x, y: at.y, z: at.z || PLANE_Z });
+        for (const [id, at] of placed.current)
+          next.set(id, { x: at.x, y: at.y, z: at.z || PLANE_Z });
+        for (const [id, at] of points)
+          next.set(id, {
+            x: at.x,
+            y: at.y,
+            z: at.z ?? next.get(id)?.z ?? PLANE_Z,
+          });
+        publishPositions(next, false);
       },
     };
   });
@@ -577,6 +715,7 @@ export const ReagraphStage = forwardRef<
           lassoType="node"
           onLassoEnd={onLassoEnd}
           draggable
+          onNodeDragged={(node) => finishDrag(node.id)}
           onNodeContextMenu={(node) => onNodeContextMenu(node.id)}
           onEdgeContextMenu={(edge) => {
             if (edge) onEdgeContextMenu(edge.id);

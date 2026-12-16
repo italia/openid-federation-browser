@@ -31,6 +31,10 @@ export interface GraphControlMenuAtomProps {
   onLayout: (kind: LayoutKind) => void;
   onResetArrangement: () => void;
   onCenter: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
   engine: ViewEngineId;
   onEngineChange: (engine: ViewEngineId) => void;
 }
@@ -56,6 +60,10 @@ export const GraphControlMenuAtom = ({
   onLayout,
   onResetArrangement,
   onCenter,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
   engine,
   onEngineChange,
 }: GraphControlMenuAtomProps) => {
@@ -104,6 +112,28 @@ export const GraphControlMenuAtom = ({
         className={bodyStyle.viewportControlsBody}
         hidden={collapsed}
       >
+        <div className={`${bodyStyle.gapActions} mt-2`}>
+          <button
+            type="button"
+            className={`btn btn-primary btn-sm py-1 px-2 ${headerStyle.headerText}`}
+            onClick={onUndo}
+            disabled={!canUndo}
+            data-testid="undo-view-button"
+            title={intl.formatMessage({ id: "undo_shortcut" })}
+          >
+            <FormattedMessage id="undo" />
+          </button>
+          <button
+            type="button"
+            className={`btn btn-primary btn-sm py-1 px-2 ${headerStyle.headerText}`}
+            onClick={onRedo}
+            disabled={!canRedo}
+            data-testid="redo-view-button"
+            title={intl.formatMessage({ id: "redo_shortcut" })}
+          >
+            <FormattedMessage id="redo" />
+          </button>
+        </div>
         <button
           className={`btn btn-primary btn-sm py-1 px-2 mt-2 ${headerStyle.headerText}`}
           style={{ display: "block", width: "100%" }}

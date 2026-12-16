@@ -18,7 +18,9 @@ import {
   GraphViewportHandle,
   LayoutKind,
   ViewEdge,
+  ViewMoveChange,
   ViewNode,
+  ViewPoint,
 } from "../../lib/graph-view/types";
 import { LogoBadges } from "./LogoBadges";
 import { WebglLost } from "./WebglLost";
@@ -117,6 +119,7 @@ export const SigmaStage = forwardRef<
     onNodeContextMenu: (id: string) => void;
     onEdgeContextMenu: (id: string) => void;
     onLassoEnd: (ids: string[]) => void;
+    onViewCommit?: (changes: ViewMoveChange[]) => void;
   }
 >(function SigmaStage(
   {
@@ -130,6 +133,7 @@ export const SigmaStage = forwardRef<
     onNodeContextMenu,
     onEdgeContextMenu,
     onLassoEnd,
+    onViewCommit,
   },
   ref,
 ) {
@@ -138,6 +142,10 @@ export const SigmaStage = forwardRef<
   const graphRef = useRef<Graph | null>(null);
   const sigmaRef = useRef<Sigma | null>(null);
   const positions = useRef(new Map<string, { x: number; y: number }>());
+  const resetBaseline = useRef<Map<string, ViewPoint> | null>(null);
+  const dragBefore = useRef<Map<string, ViewPoint> | null>(null);
+  const onViewCommitRef = useRef(onViewCommit);
+  onViewCommitRef.current = onViewCommit;
   const pendingLock = useRef(false);
   const [epoch, setEpoch] = useState(0);
   const [lost, setLost] = useState(false);
@@ -207,11 +215,51 @@ export const SigmaStage = forwardRef<
     });
   };
 
+  const copyPositions = (): Map<string, ViewPoint> => {
+    const shot = new Map<string, ViewPoint>();
+    positions.current.forEach((at, id) => shot.set(id, { x: at.x, y: at.y }));
+    return shot;
+  };
+
+  const emitMove = (
+    before: ReadonlyMap<string, ViewPoint>,
+    after: ReadonlyMap<string, ViewPoint>,
+  ) => {
+    const renderer = sigmaRef.current;
+    if (!renderer) return;
+    const changes: ViewMoveChange[] = [];
+    for (const [id, to] of after) {
+      const from = before.get(id);
+      if (!from) continue;
+      const origin = renderer.graphToViewport(from);
+      const next = renderer.graphToViewport(to);
+      if (Math.hypot(next.x - origin.x, next.y - origin.y) < 0.5) continue;
+      changes.push({
+        id,
+        from: { x: from.x, y: from.y },
+        to: { x: to.x, y: to.y },
+      });
+    }
+    if (changes.length > 0) onViewCommitRef.current?.(changes);
+  };
+  const emitMoveRef = useRef(emitMove);
+  emitMoveRef.current = emitMove;
+
+  const flushBaseline = () => {
+    const baseline = resetBaseline.current;
+    if (!baseline) return;
+    resetBaseline.current = null;
+    emitMove(baseline, copyPositions());
+  };
+
   useImperativeHandle(ref, () => ({
-    arrange(gapPx: number) {
+    arrange(gapPx: number, record = true) {
       const renderer = sigmaRef.current;
       const graph = graphRef.current;
       if (!renderer || !graph || graph.order === 0) return;
+      const baseline = resetBaseline.current;
+      resetBaseline.current = null;
+      const before = baseline ?? copyPositions();
       const current = graph.mapNodes((id) => {
         const at = renderer.graphToViewport(
           graph.getNodeAttributes(id) as { x: number; y: number },
@@ -225,6 +273,7 @@ export const SigmaStage = forwardRef<
         graph.setNodeAttribute(point.id, "y", next.y);
         positions.current.set(point.id, next);
       }
+      if (record || baseline) emitMove(before, copyPositions());
       const { width, height } = renderer.getDimensions();
       const xs = separated.map((point) => point.x);
       const ys = separated.map((point) => point.y);
@@ -244,6 +293,8 @@ export const SigmaStage = forwardRef<
       const renderer = sigmaRef.current;
       const graph = graphRef.current;
       if (!renderer || !graph || graph.order === 0) return;
+      flushBaseline();
+      const before = copyPositions();
       const current = graph.mapNodes((id) => {
         const at = renderer.graphToViewport(
           graph.getNodeAttributes(id) as { x: number; y: number },
@@ -258,6 +309,7 @@ export const SigmaStage = forwardRef<
         positions.current.set(point.id, next);
       }
       renderer.refresh();
+      emitMove(before, copyPositions());
     },
     arrangeLayout(kind: LayoutKind, gapPx: number) {
       const renderer = sigmaRef.current;
@@ -277,6 +329,8 @@ export const SigmaStage = forwardRef<
         gapPx,
       );
       if (laid.length === 0) return;
+      flushBaseline();
+      const before = copyPositions();
       const { width, height } = renderer.getDimensions();
       let minX = Infinity;
       let maxX = -Infinity;
@@ -301,6 +355,7 @@ export const SigmaStage = forwardRef<
         positions.current.set(point.id, next);
       }
       renderer.refresh();
+      emitMove(before, copyPositions());
       const xs = laid.map((point) => point.x - cx + width / 2);
       const ys = laid.map((point) => point.y - cy + height / 2);
       const fits =
@@ -331,6 +386,8 @@ export const SigmaStage = forwardRef<
       const renderer = sigmaRef.current;
       const graph = graphRef.current;
       if (!renderer || !graph || graph.order === 0) return;
+      const shot = copyPositions();
+      resetBaseline.current = shot.size > 0 ? shot : null;
       positions.current.clear();
       renderer.setCustomBBox(null);
       const list = nodesRef.current;
@@ -358,6 +415,21 @@ export const SigmaStage = forwardRef<
       pendingLock.current = false;
       renderer.setCustomBBox(null);
       void renderer.getCamera().animate({ x: 0.5, y: 0.5, ratio: 1, angle: 0 });
+    },
+    capturePositions() {
+      return copyPositions();
+    },
+    applyPositions(points) {
+      const graph = graphRef.current;
+      const renderer = sigmaRef.current;
+      for (const [id, at] of points) {
+        positions.current.set(id, { x: at.x, y: at.y });
+        if (graph?.hasNode(id)) {
+          graph.setNodeAttribute(id, "x", at.x);
+          graph.setNodeAttribute(id, "y", at.y);
+        }
+      }
+      renderer?.refresh();
     },
   }));
 
@@ -405,10 +477,24 @@ export const SigmaStage = forwardRef<
     });
 
     renderer.on("nodeDragEnd", ({ allDraggedNodes }) => {
+      const beforeDrag = dragBefore.current;
+      dragBefore.current = null;
+      const baseline = resetBaseline.current;
+      if (baseline && beforeDrag) {
+        resetBaseline.current = null;
+        emitMoveRef.current(baseline, beforeDrag);
+      }
+      const before = new Map<string, ViewPoint>();
+      const after = new Map<string, ViewPoint>();
       for (const id of allDraggedNodes) {
         const at = graph.getNodeAttributes(id) as { x: number; y: number };
+        const from = beforeDrag?.get(id) ?? positions.current.get(id);
         positions.current.set(id, { x: at.x, y: at.y });
+        if (!from) continue;
+        before.set(id, { x: from.x, y: from.y });
+        after.set(id, { x: at.x, y: at.y });
       }
+      emitMoveRef.current(before, after);
     });
     renderer.on("clickNode", ({ node }) => handlers.current.onNodeClick(node));
     renderer.on("doubleClickNode", ({ node, preventSigmaDefault }) => {
@@ -504,6 +590,13 @@ export const SigmaStage = forwardRef<
     element.addEventListener("pointermove", move, true);
     element.addEventListener("pointerup", up, true);
     element.addEventListener("pointercancel", up, true);
+    const rememberDrag = (event: PointerEvent) => {
+      if (event.button !== 0) return;
+      const shot = new Map<string, ViewPoint>();
+      positions.current.forEach((at, id) => shot.set(id, { x: at.x, y: at.y }));
+      dragBefore.current = shot;
+    };
+    element.addEventListener("pointerdown", rememberDrag, true);
 
     const crop = () => {
       const { width, height } = renderer.getDimensions();
@@ -534,6 +627,7 @@ export const SigmaStage = forwardRef<
       element.removeEventListener("pointermove", move, true);
       element.removeEventListener("pointerup", up, true);
       element.removeEventListener("pointercancel", up, true);
+      element.removeEventListener("pointerdown", rememberDrag, true);
       box.remove();
       stopRenderer();
     };

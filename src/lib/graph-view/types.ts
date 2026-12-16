@@ -34,8 +34,24 @@ export interface ViewEdge {
 
 export type LayoutKind = "star" | "tree-down" | "tree-up";
 
+export interface ViewPoint {
+  x: number;
+  y: number;
+  z?: number;
+}
+
+export interface ViewMoveChange {
+  id: string;
+  from: ViewPoint;
+  to: ViewPoint;
+}
+
 export interface GraphViewportHandle {
-  arrange: (gapPx: number) => void;
+  /**
+   * Spread nodes until `gapPx` of screen space remains between them.
+   * `record` stores the move for undo. Automatic layout after discovery passes false.
+   */
+  arrange: (gapPx: number, record?: boolean) => void;
   shrink: (gapPx: number) => void;
   arrangeLayout: (kind: LayoutKind, gapPx: number) => void;
   /** Drop pinned positions and lay the nodes out as they were on first load. */
@@ -43,6 +59,8 @@ export interface GraphViewportHandle {
   center: () => void;
   exportImage: () => string | undefined;
   reset: () => void;
+  capturePositions: () => Map<string, ViewPoint>;
+  applyPositions: (points: ReadonlyMap<string, ViewPoint>) => void;
 }
 
 export interface SessionIndexNode {
