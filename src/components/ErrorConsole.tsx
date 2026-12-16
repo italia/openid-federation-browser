@@ -8,8 +8,12 @@ import styles from "../css/ErrorConsole.module.css";
 const sourceLabelId = (source: ErrorSource) => {
   if (source === "fetch") return "error_console_source_fetch";
   if (source === "import") return "error_console_source_import";
+  if (source === "update") return "error_console_source_update";
   return "error_console_source_discovery";
 };
+
+const sourceBadge = (source: ErrorSource) =>
+  source === "update" ? "badge bg-info" : "badge bg-danger";
 
 const matchesQuery = (error: LoggedError, query: string) => {
   const haystack = [error.entity, error.message, error.detail, error.source]
@@ -75,6 +79,7 @@ export const ErrorConsole = () => {
     discovery: errors.filter((error) => error.source === "discovery").length,
     fetch: errors.filter((error) => error.source === "fetch").length,
     import: errors.filter((error) => error.source === "import").length,
+    update: errors.filter((error) => error.source === "update").length,
   };
 
   const cards: { id: string; labelId: string; value: number }[] = [
@@ -93,6 +98,11 @@ export const ErrorConsole = () => {
       id: "import",
       labelId: "error_console_source_import",
       value: counts.import,
+    },
+    {
+      id: "update",
+      labelId: "error_console_source_update",
+      value: counts.update,
     },
   ];
 
@@ -207,7 +217,7 @@ export const ErrorConsole = () => {
                     data-testid="error-console-entry"
                   >
                     <summary className={styles.summary} title={headline(error)}>
-                      <span className="badge bg-danger">
+                      <span className={sourceBadge(error.source)}>
                         <FormattedMessage id={sourceLabelId(error.source)} />
                       </span>
                       <span

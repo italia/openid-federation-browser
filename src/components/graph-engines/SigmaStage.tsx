@@ -8,7 +8,7 @@ import React, {
 import Graph from "graphology";
 import Sigma from "sigma";
 import {
-  layoutView,
+  layoutPoints,
   separatePoints,
   shrinkPoints,
 } from "../../lib/graph-view/arrange";
@@ -234,7 +234,19 @@ export const SigmaStage = forwardRef<
       const renderer = sigmaRef.current;
       const graph = graphRef.current;
       if (!renderer || !graph || graph.order === 0) return;
-      const laid = layoutView(nodesRef.current, edgesRef.current, kind, gapPx);
+      const laid = layoutPoints(
+        nodesRef.current.map((node) => {
+          const size = graph.hasNode(node.id)
+            ? Number(graph.getNodeAttribute(node.id, "size")) || 8
+            : node.collapsedChildren
+              ? 14
+              : 8;
+          return { id: node.id, r: renderer.scaleSize(size) };
+        }),
+        edgesRef.current,
+        kind,
+        gapPx,
+      );
       if (laid.length === 0) return;
       const { width, height } = renderer.getDimensions();
       let minX = Infinity;
@@ -259,10 +271,20 @@ export const SigmaStage = forwardRef<
         graph.setNodeAttribute(point.id, "y", next.y);
         positions.current.set(point.id, next);
       }
-      renderer.setCustomBBox(null);
-      pendingLock.current = true;
       renderer.refresh();
-      fitView();
+      const xs = laid.map((point) => point.x - cx + width / 2);
+      const ys = laid.map((point) => point.y - cy + height / 2);
+      const fits =
+        Math.max(...xs) - Math.min(...xs) <= width &&
+        Math.max(...ys) - Math.min(...ys) <= height;
+      if (!fits || width < 2 || height < 2) return;
+      const center = renderer.graphToFramedGraph(
+        renderer.viewportToGraph({
+          x: width / 2,
+          y: height / 2,
+        }),
+      );
+      void renderer.getCamera().animate({ x: center.x, y: center.y });
     },
     center() {
       fitView();

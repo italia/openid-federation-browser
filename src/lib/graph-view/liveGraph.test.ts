@@ -71,6 +71,46 @@ describe("LiveGraph", () => {
     expect(write?.dropNodes).toEqual([]);
   });
 
+  it("admits an existing entity when refreshing", () => {
+    const live = new LiveGraph();
+    const anchor = info("https://anchor.example");
+    live.link({ nodes: [anchor], edges: [] }, anchor.id, undefined);
+
+    expect(live.admit([anchor.id])).toEqual([]);
+    expect(live.admit([anchor.id], { refresh: true })).toEqual([anchor.id]);
+    expect(live.admit([`${anchor.id}/`], { refresh: true })).toEqual([]);
+  });
+
+  it("refreshes a stored entity and queues its payload again", () => {
+    const live = new LiveGraph();
+    const anchor = info("https://anchor.example");
+    live.link({ nodes: [anchor], edges: [] }, anchor.id, undefined);
+    live.take();
+    const next = info("https://anchor.example");
+    next.fill = "#222222";
+
+    expect(live.refreshNode(next)).toBe(true);
+
+    const write = live.take();
+    expect(write?.payloads.nodes.map((node) => node.id)).toEqual([anchor.id]);
+    expect(write?.nodes.map((node) => node.fill)).toEqual(["#222222"]);
+    expect(live.node(anchor.id)?.fill).toBe("#222222");
+  });
+
+  it("removes one entity without clearing the rest", () => {
+    const live = new LiveGraph();
+    const kept = info("https://kept.example");
+    const gone = info("https://gone.example");
+    live.replace({ nodes: [kept, gone], edges: [] });
+    live.take();
+    live.removeMembers([gone.id], []);
+    const write = live.take();
+    expect(write?.dropNodes).toEqual(["https://gone.example"]);
+    expect(write?.clear).toBe(false);
+    expect(live.hasNode(gone.id)).toBe(false);
+    expect(live.hasNode(kept.id)).toBe(true);
+  });
+
   it("drops a removed entity from the stored topology", () => {
     const live = new LiveGraph();
     const kept = info("https://kept.example");

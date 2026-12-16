@@ -10,6 +10,7 @@ import { GraphSessionProvider, useGraphSession } from "./GraphSession";
 import { GraphStage } from "./graph-engines/GraphStage";
 import { GraphViewportHandle } from "../lib/graph-view/types";
 import { useErrorLog } from "../lib/errorLog";
+import { useDiscoveryProgress } from "../lib/discoveryProgress";
 import { useMemoryUnlock } from "../lib/memoryUnlock";
 import { limitVisible, nodeBudget } from "../lib/graph-view/budget";
 import {
@@ -20,6 +21,7 @@ import {
 
 const GraphViewBody = () => {
   const session = useGraphSession();
+  const { run: discoveryRun } = useDiscoveryProgress();
   const { dialogSuppressed, setDialogSuppressed } = useErrorLog();
   const { unlocked: memoryUnlocked, setUnlocked: setMemoryUnlocked } =
     useMemoryUnlock();
@@ -133,6 +135,10 @@ const GraphViewBody = () => {
             onEntityAdd={session.onEntityAdd}
             onClearViewport={session.onClearViewport}
             canClear={session.nodes.length > 0}
+            canUpdate={
+              session.nodes.length > 0 && !session.updating && !discoveryRun
+            }
+            onUpdateFederation={session.onUpdateFederation}
             logosVisible={session.logosVisible}
             onToggleLogos={session.toggleLogos}
             onGapChange={session.setGapPx}

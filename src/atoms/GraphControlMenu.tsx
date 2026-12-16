@@ -13,6 +13,8 @@ import {
 export interface GraphControlMenuAtomProps {
   showTCButton: boolean;
   canClear: boolean;
+  canUpdate: boolean;
+  onUpdateFederation: () => void;
   onSessionSave: () => void;
   onExport: () => void;
   onTCCopy: () => void;
@@ -32,6 +34,8 @@ export interface GraphControlMenuAtomProps {
 export const GraphControlMenuAtom = ({
   showTCButton,
   canClear,
+  canUpdate,
+  onUpdateFederation,
   onSessionSave,
   onExport,
   onTCCopy,
@@ -94,6 +98,28 @@ export const GraphControlMenuAtom = ({
           <div className="col-md-auto">
             <span className="titillium-web-bold" style={{ fontSize: "14px" }}>
               <FormattedMessage id="add_entity" />
+            </span>
+          </div>
+        </div>
+      </button>
+      <button
+        className={`btn btn-primary btn-sm py-1 px-2 mt-2 ${headerStyle.headerText}`}
+        style={{ display: "block", width: "100%" }}
+        onClick={onUpdateFederation}
+        disabled={!canUpdate}
+        data-testid="update-federation-button"
+      >
+        <div className="row align-items-start">
+          <div className="col-3">
+            <IconAtom
+              iconID="#it-restore"
+              className="icon-sm icon-white"
+              isRounded={false}
+            />
+          </div>
+          <div className="col-md-auto">
+            <span className="titillium-web-bold" style={{ fontSize: "14px" }}>
+              <FormattedMessage id="update_federation" />
             </span>
           </div>
         </div>

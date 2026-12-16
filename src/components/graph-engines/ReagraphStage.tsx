@@ -8,7 +8,7 @@ import React, {
 } from "react";
 import { GraphCanvas, GraphCanvasRef, Sphere, SphereWithIcon } from "reagraph";
 import {
-  layoutView,
+  layoutPoints,
   separatePoints,
   shrinkPoints,
 } from "../../lib/graph-view/arrange";
@@ -202,12 +202,17 @@ export const ReagraphStage = forwardRef<
         });
       },
       arrangeLayout(kind: LayoutKind, gapPx: number) {
-        whenSceneReady(({ graph, worldPerPixel }) => {
-          const laid = layoutView(
-            nodesRef.current,
+        whenSceneReady(({ graph }) => {
+          const meshRadius = 7;
+          const laid = layoutPoints(
+            nodesRef.current.map((node) => ({
+              id: node.id,
+              // Sphere scale in this scene, not the pixel radius used by sigma.
+              r: node.collapsedChildren ? 14 : meshRadius,
+            })),
             edgesRef.current,
             kind,
-            gapPx,
+            gapPx * (meshRadius / 8),
           );
           if (laid.length === 0) return;
           let minX = Infinity;
@@ -225,8 +230,8 @@ export const ReagraphStage = forwardRef<
           const next = new Map<string, { x: number; y: number }>();
           for (const point of laid) {
             // Layout y grows downward. This scene's y grows upward.
-            const x = (point.x - cx) * worldPerPixel;
-            const y = -(point.y - cy) * worldPerPixel;
+            const x = point.x - cx;
+            const y = -(point.y - cy);
             next.set(point.id, { x, y });
             if (!graph.hasNode(point.id)) continue;
             graph.mergeNodeAttributes(point.id, { x, y, fx: x, fy: y });

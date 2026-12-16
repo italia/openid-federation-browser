@@ -2,6 +2,7 @@ import axios from "axios";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   describeError,
+  isLoggedError,
   isStorageQuotaError,
   LEGACY_ERROR_LOG_KEY,
   loggedFromDetailLine,
@@ -68,6 +69,21 @@ describe("describeError", () => {
       entity: "https://rp.example",
       message: "Network Error",
     });
+  });
+});
+
+describe("isLoggedError", () => {
+  const entry = {
+    id: "1",
+    at: 10,
+    entity: "https://rp.example",
+    message: "Entity added",
+    detail: "Entity added",
+  };
+
+  it("accepts an update message and rejects an unknown source", () => {
+    expect(isLoggedError({ ...entry, source: "update" })).toBe(true);
+    expect(isLoggedError({ ...entry, source: "delta" })).toBe(false);
   });
 });
 

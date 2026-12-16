@@ -1,6 +1,6 @@
 import axios from "axios";
 
-export type ErrorSource = "discovery" | "fetch" | "import";
+export type ErrorSource = "discovery" | "fetch" | "import" | "update";
 
 export interface LoggedErrorInput {
   source: ErrorSource;
@@ -32,7 +32,8 @@ export const isLoggedError = (value: unknown): value is LoggedError => {
     typeof entry.at === "number" &&
     (entry.source === "discovery" ||
       entry.source === "fetch" ||
-      entry.source === "import") &&
+      entry.source === "import" ||
+      entry.source === "update") &&
     typeof entry.message === "string" &&
     typeof entry.detail === "string" &&
     (entry.entity === undefined || typeof entry.entity === "string")

@@ -1,11 +1,13 @@
 import { Graph, GraphEdge, GraphNode } from "../graph-data/types";
 import {
   DiscoveryOrigin,
+  edgeBetween,
   edgePairKey,
   linkDiscovery,
   statementFill,
 } from "../graph-data/utils";
-import { cleanEntityID } from "../utils";
+import { SubordianteStatement } from "../openid-federation/types";
+import { cleanEntityID, sameEntity } from "../utils";
 import { nodeEntityType, nodeIcon } from "./project";
 import { SessionIndexEdge, SessionIndexNode } from "./types";
 
@@ -90,13 +92,18 @@ export class LiveGraph {
     return this.queued.has(cleanEntityID(id));
   }
 
-  /** Ids not already discovered or queued. Records the new ones as queued. */
-  admit(ids: readonly string[]): string[] {
+  /**
+   * Ids not already discovered or queued. A refresh admits entities that are
+   * already in the graph so they can be fetched again. Records the new ones
+   * as queued.
+   */
+  admit(ids: readonly string[], options?: { refresh?: boolean }): string[] {
     const fresh: string[] = [];
     for (const id of ids) {
       if (!id) continue;
       const key = cleanEntityID(id);
-      if (this.nodeIndex.has(key) || this.queued.has(key)) continue;
+      if (this.queued.has(key)) continue;
+      if (this.nodeIndex.has(key) && !options?.refresh) continue;
       this.queued.add(key);
       fresh.push(id);
     }
@@ -123,6 +130,114 @@ export class LiveGraph {
       this.edgePairs,
     );
     this.noteGrown(fromNodes, fromEdges);
+  }
+
+  /** Replace the payload and the drawn fields of an entity already in the graph. */
+  refreshNode(incoming: GraphNode): boolean {
+    const key = cleanEntityID(incoming.id);
+    const current = this.nodeIndex.get(key);
+    if (!current) return false;
+    const slim = this.forcePayload(incoming);
+    current.label = slim.label || incoming.label;
+    current.fill = slim.fill || incoming.fill;
+    current.entityType = nodeEntityType(slim) || nodeEntityType(incoming);
+    current.icon = nodeIcon(incoming);
+    this.pendingNodes = this.pendingNodes.filter(
+      (node) => cleanEntityID(node.id) !== key,
+    );
+    this.pendingNodes.push(topologyNode(current));
+    return true;
+  }
+
+  /** Store a new subordinate statement and repaint the edge. */
+  refreshStatement(edgeId: string, statement: SubordianteStatement): boolean {
+    const edge = this.edgeById.get(edgeId);
+    if (!edge) return false;
+    edge.fill = statementFill(statement);
+    this.storedStatements.add(edgeId);
+    this.payloads.edges = this.payloads.edges.filter(
+      (item) => item.id !== edgeId,
+    );
+    this.payloads.edges.push({ ...edge, subStatement: statement });
+    this.pendingEdges = this.pendingEdges.filter((item) => item.id !== edgeId);
+    this.pendingEdges.push(topologyEdge(edge));
+    return true;
+  }
+
+  /** Link two entities that are already in the graph. */
+  linkChild(parentId: string, childId: string): GraphEdge | undefined {
+    if (!parentId || !childId || sameEntity(parentId, childId))
+      return undefined;
+    if (this.edgePairs.has(edgePairKey(parentId, childId))) return undefined;
+    const parent = this.node(parentId);
+    const child = this.node(childId);
+    if (!parent || !child) return undefined;
+    const edge = edgeBetween(parent, child);
+    this.graph.edges.push(edge);
+    this.edgeById.set(edge.id, edge);
+    this.edgePairs.add(edgePairKey(edge.source, edge.target));
+    if (!this.storedEdges.has(edge.id)) {
+      this.storedEdges.add(edge.id);
+      this.pendingEdges.push(topologyEdge(edge));
+    }
+    if (edge.subStatement) {
+      this.storedStatements.add(edge.id);
+      this.payloads.edges = this.payloads.edges.filter(
+        (item) => item.id !== edge.id,
+      );
+      this.payloads.edges.push(edge);
+    }
+    return edge;
+  }
+
+  /** Drop entities and edges from the working graph and from the next write. */
+  removeMembers(nodeIds: readonly string[], edgeIds: readonly string[]) {
+    const dropNodes = new Set(nodeIds.map((id) => cleanEntityID(id)));
+    const dropEdgeIds = new Set(edgeIds);
+    if (dropNodes.size === 0 && dropEdgeIds.size === 0) return;
+
+    for (const edge of this.graph.edges) {
+      if (
+        dropNodes.has(cleanEntityID(edge.source)) ||
+        dropNodes.has(cleanEntityID(edge.target))
+      )
+        dropEdgeIds.add(edge.id);
+    }
+
+    const nodes = this.graph.nodes.filter(
+      (node) => !dropNodes.has(cleanEntityID(node.id)),
+    );
+    const edges = this.graph.edges.filter((edge) => !dropEdgeIds.has(edge.id));
+    this.pendingNodes = this.pendingNodes.filter(
+      (node) => !dropNodes.has(cleanEntityID(node.id)),
+    );
+    this.pendingEdges = this.pendingEdges.filter(
+      (edge) =>
+        !dropEdgeIds.has(edge.id) &&
+        !dropNodes.has(cleanEntityID(edge.source)) &&
+        !dropNodes.has(cleanEntityID(edge.target)),
+    );
+    this.payloads = {
+      nodes: this.payloads.nodes.filter(
+        (node) => !dropNodes.has(cleanEntityID(node.id)),
+      ),
+      edges: this.payloads.edges.filter((edge) => !dropEdgeIds.has(edge.id)),
+    };
+
+    for (const key of dropNodes) {
+      this.queued.delete(key);
+      if (!this.storedNodes.has(key)) continue;
+      this.storedNodes.delete(key);
+      this.storedPayloads.delete(key);
+      this.dropNodes.push(key);
+    }
+    for (const id of dropEdgeIds) {
+      if (!this.storedEdges.has(id)) continue;
+      this.storedEdges.delete(id);
+      this.storedStatements.delete(id);
+      this.dropEdges.push(id);
+    }
+    this.install(nodes, edges);
   }
 
   /** Keep this graph. Write only nodes and edges that are not stored yet. */
@@ -271,6 +386,18 @@ export class LiveGraph {
       nodes: this.graph.nodes.slice(0, fromNodes).concat(slimNodes),
       edges: this.graph.edges.slice(0, fromEdges).concat(slimEdges),
     };
+  }
+
+  private forcePayload(node: GraphNode): GraphNode {
+    const key = cleanEntityID(node.id);
+    if (node.info?.ec) {
+      this.storedPayloads.add(key);
+      this.payloads.nodes = this.payloads.nodes.filter(
+        (item) => cleanEntityID(item.id) !== key,
+      );
+      this.payloads.nodes.push(node);
+    }
+    return slimNode(node);
   }
 
   private detachNode(node: GraphNode): GraphNode {

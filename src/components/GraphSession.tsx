@@ -19,6 +19,18 @@ import {
   isAbortError,
   traverseUp,
 } from "../lib/openid-federation/trustChain";
+import { NodeInfo, SubordianteStatement } from "../lib/openid-federation/types";
+import {
+  DeltaEvent,
+  DeltaTally,
+  EntityFingerprint,
+  diffEntity,
+  fingerprintOf,
+  formatDelta,
+  membershipDelta,
+  pruneDetached,
+  trackDelta,
+} from "../lib/federationDelta";
 import {
   createSerialQueue,
   DISCOVERY_CONCURRENCY,
@@ -136,7 +148,22 @@ export interface GraphSessionValue {
   clearSelection: () => void;
   onClearViewport: () => void;
   clearViewport: () => void;
+  updating: boolean;
+  onUpdateFederation: () => void;
 }
+
+interface FederationUpdateRun {
+  epoch: Map<string, number>;
+  baseline: Map<string, EntityFingerprint>;
+  statements: Map<string, { jwt?: string; valid?: boolean }>;
+  tally: DeltaTally;
+}
+
+const emptyTally = (): DeltaTally => ({
+  added: new Set(),
+  removed: new Set(),
+  changed: new Set(),
+});
 
 const sameIds = (left: readonly string[], right: readonly string[]) => {
   if (left.length !== right.length) return false;
@@ -261,6 +288,13 @@ export const GraphSessionProvider = ({
   // fetch that cancels this one before the payload is stored.
   const pendingInspection = useRef<string | null>(null);
   const { record, recordLines, dialogSuppressed } = useErrorLog();
+  const intlRef = useRef(intl);
+  intlRef.current = intl;
+  const recordRef = useRef(record);
+  recordRef.current = record;
+  const updateRunRef = useRef<FederationUpdateRun | null>(null);
+  const updateStarting = useRef(false);
+  const [updating, setUpdating] = useState(false);
   const { unlocked: memoryUnlocked, setUnlocked: setMemoryUnlocked } =
     useMemoryUnlock();
   const memoryUnlockedRef = useRef(memoryUnlocked);
@@ -511,9 +545,150 @@ export const GraphSessionProvider = ({
     });
   };
 
+  const formatUpdate = (id: string, values?: Record<string, string | number>) =>
+    intlRef.current.formatMessage({ id }, values);
+
+  const emitDeltas = (events: DeltaEvent[]) => {
+    if (events.length === 0) return;
+    const run = updateRunRef.current;
+    if (run) {
+      for (const event of events) trackDelta(run.tally, event);
+    }
+    recordRef.current(events.map((event) => formatDelta(event, formatUpdate)));
+  };
+
+  const finishFederationUpdate = () => {
+    const run = updateRunRef.current;
+    if (!run) return;
+    updateRunRef.current = null;
+    setUpdating(false);
+    recordRef.current([
+      formatDelta(
+        {
+          kind: "summary",
+          added: run.tally.added.size,
+          removed: run.tally.removed.size,
+          changed: run.tally.changed.size,
+        },
+        formatUpdate,
+      ),
+    ]);
+  };
+  const finishFederationUpdateRef = useRef(finishFederationUpdate);
+  finishFederationUpdateRef.current = finishFederationUpdate;
+
+  const statementTargets = (parentId: string) => {
+    const run = updateRunRef.current;
+    if (!run) return [];
+    return liveRef.current.graph.edges
+      .filter((edge) => {
+        if (!sameEntity(edge.source, parentId)) return false;
+        return run.statements.get(edge.id)?.jwt !== undefined;
+      })
+      .map((edge) => ({ edgeId: edge.id, childId: edge.target }));
+  };
+
+  const applyStatements = (
+    fetched: { edgeId: string; statement: SubordianteStatement }[],
+  ) => {
+    const run = updateRunRef.current;
+    if (!run || fetched.length === 0) return;
+    const events: DeltaEvent[] = [];
+    for (const item of fetched) {
+      const edge = liveRef.current.edge(item.edgeId);
+      const previous = run.statements.get(item.edgeId);
+      if (!edge || !previous) continue;
+      if (
+        previous.jwt === item.statement.jwt &&
+        previous.valid === item.statement.valid
+      )
+        continue;
+      liveRef.current.refreshStatement(item.edgeId, item.statement);
+      events.push({
+        kind: "statement_updated",
+        entity: edge.target,
+        related: edge.source,
+        detail: edge.source,
+      });
+    }
+    if (events.length === 0) return;
+    emitDeltas(events);
+    scheduleFlush();
+  };
+
+  const reconcileSubordinates = (parentId: string, dependants: string[]) => {
+    const run = updateRunRef.current;
+    if (!run) return;
+    const children = liveRef.current.graph.edges
+      .filter((edge) => sameEntity(edge.source, parentId))
+      .map((edge) => edge.target);
+    const { added, removed } = membershipDelta(children, dependants);
+    const events: DeltaEvent[] = [];
+    for (const childId of removed) {
+      if (!liveRef.current.hasNode(childId)) continue;
+      const stillLinked = liveRef.current.graph.edges.some(
+        (edge) =>
+          sameEntity(edge.source, parentId) && sameEntity(edge.target, childId),
+      );
+      if (!stillLinked) continue;
+      const pruned = pruneDetached(
+        liveRef.current.graph.edges.map((edge) => ({
+          id: edge.id,
+          source: edge.source,
+          target: edge.target,
+        })),
+        parentId,
+        childId,
+      );
+      if (pruned.dropNodes.length === 0 && pruned.dropEdges.length === 0)
+        continue;
+      for (const id of pruned.dropNodes) {
+        const key = cleanEntityID(id);
+        run.epoch.set(key, (run.epoch.get(key) ?? 0) + 1);
+        events.push({ kind: "entity_removed", entity: id });
+      }
+      if (pruned.dropNodes.length === 0) {
+        events.push({
+          kind: "subordinate_removed",
+          entity: childId,
+          related: parentId,
+        });
+      }
+      liveRef.current.removeMembers(pruned.dropNodes, pruned.dropEdges);
+      const dropped = new Set(pruned.dropNodes.map((id) => cleanEntityID(id)));
+      queueRef.current = queueRef.current.filter(
+        (id) => !dropped.has(cleanEntityID(id)),
+      );
+      for (const id of pruned.dropNodes) {
+        discoveryOrigins.current.delete(id);
+        descendIds.current.delete(cleanEntityID(id));
+      }
+    }
+    const toDiscover: string[] = [];
+    for (const childId of added) {
+      if (!childId || sameEntity(childId, parentId)) continue;
+      if (liveRef.current.hasNode(childId)) {
+        const edge = liveRef.current.linkChild(parentId, childId);
+        if (edge) {
+          events.push({
+            kind: "subordinate_added",
+            entity: childId,
+            related: parentId,
+          });
+        }
+        continue;
+      }
+      toDiscover.push(childId);
+    }
+    if (events.length > 0) emitDeltas(events);
+    if (toDiscover.length > 0) {
+      enqueueDiscovery(toDiscover, { descend: true, originId: parentId });
+    }
+  };
+
   const enqueueDiscovery = (
     ids: string[],
-    options?: { descend?: boolean; originId?: string },
+    options?: { descend?: boolean; originId?: string; refresh?: boolean },
   ): boolean => {
     if (
       !mayEnqueueDiscovery(memoryBlockedRef.current, memoryUnlockedRef.current)
@@ -529,8 +704,15 @@ export const GraphSessionProvider = ({
         descendIds.current.add(cleanEntityID(id));
       }
     }
-    const fresh = liveRef.current.admit(ids);
+    const fresh = liveRef.current.admit(ids, { refresh: options?.refresh });
     if (fresh.length > 0) {
+      const run = updateRunRef.current;
+      if (run) {
+        for (const id of fresh) {
+          const key = cleanEntityID(id);
+          run.epoch.set(key, (run.epoch.get(key) ?? 0) + 1);
+        }
+      }
       if (options?.originId) {
         for (const id of fresh) {
           discoveryOrigins.current.set(id, {
@@ -538,7 +720,7 @@ export const GraphSessionProvider = ({
             originIsParent: true,
           });
         }
-      } else {
+      } else if (!options?.refresh) {
         const menu = menuRef.current as GraphNode | undefined;
         if (menu?.id) {
           const hints = menu.info?.ec.payload?.authority_hints ?? [];
@@ -1092,7 +1274,26 @@ export const GraphSessionProvider = ({
   };
 
   const publishDiscovery = (discovery: string, discovered: Graph) => {
-    const before = liveRef.current.graph.nodes.length;
+    const run = updateRunRef.current;
+    const found = discovered.nodes.find((node) =>
+      sameEntity(node.id, discovery),
+    );
+    const already = liveRef.current.hasNode(discovery);
+
+    if (run && already && found?.info) {
+      const before = run.baseline.get(cleanEntityID(discovery));
+      liveRef.current.refreshNode(found);
+      if (before)
+        emitDeltas(diffEntity(found.id, before, fingerprintOf(found.info)));
+      reconcileSubordinates(found.id, found.info.immDependants ?? []);
+      graphRef.current = liveRef.current.graph;
+      pumpGraphRef.current = liveRef.current.graph;
+      scheduleFlush();
+      return;
+    }
+
+    const beforeNodes = liveRef.current.graph.nodes.length;
+    const beforeEdges = liveRef.current.graph.edges.length;
     liveRef.current.link(
       discovered,
       discovery,
@@ -1100,15 +1301,25 @@ export const GraphSessionProvider = ({
     );
     graphRef.current = liveRef.current.graph;
     pumpGraphRef.current = liveRef.current.graph;
-    if (liveRef.current.graph.nodes.length > before)
+    if (liveRef.current.graph.nodes.length > beforeNodes)
       arrangePending.current = true;
+    if (run) {
+      const events: DeltaEvent[] = [];
+      for (const node of liveRef.current.graph.nodes.slice(beforeNodes))
+        events.push({ kind: "entity_added", entity: node.id });
+      for (const edge of liveRef.current.graph.edges.slice(beforeEdges)) {
+        events.push({
+          kind: "subordinate_added",
+          entity: edge.target,
+          related: edge.source,
+        });
+      }
+      emitDeltas(events);
+    }
     scheduleFlush();
     const key = cleanEntityID(discovery);
     if (!descendIds.current.has(key)) return;
     if (expandedIntermediates.current.has(key)) return;
-    const found = discovered.nodes.find((node) =>
-      sameEntity(node.id, discovery),
-    );
     const children = intermediateSubordinates(found?.info);
     if (children.length === 0) return;
     expandedIntermediates.current.add(key);
@@ -1130,11 +1341,69 @@ export const GraphSessionProvider = ({
     }
 
     const signal = discoveryAbort.current.signal;
+    const captured = updateRunRef.current?.epoch.get(cleanEntityID(discovery));
     try {
       const discovered = await discoverNode(discovery, base, signal);
+      let parentInfo: NodeInfo | undefined;
+      let targets: { edgeId: string; childId: string }[] = [];
+      let closed = false;
+      await discoveryMerge.current(() => {
+        if (discoveryGeneration.current !== generation) {
+          closed = true;
+          return;
+        }
+        const current = updateRunRef.current?.epoch.get(
+          cleanEntityID(discovery),
+        );
+        if (captured !== undefined && current !== captured) {
+          finishDiscovery(discovery, generation);
+          closed = true;
+          return;
+        }
+        publishDiscovery(discovery, discovered);
+        parentInfo = discovered.nodes.find((node) =>
+          sameEntity(node.id, discovery),
+        )?.info;
+        targets = statementTargets(discovery);
+      });
+      if (closed || discoveryGeneration.current !== generation) return;
+
+      const fetched: { edgeId: string; statement: SubordianteStatement }[] = [];
+      if (parentInfo && targets.length > 0 && updateRunRef.current) {
+        const info = parentInfo;
+        const results = await Promise.all(
+          targets.map(async (target) => {
+            if (signal.aborted) return undefined;
+            try {
+              const statement = await fetchEdgeStatement(
+                info,
+                target.childId,
+                signal,
+              );
+              return statement
+                ? { edgeId: target.edgeId, statement }
+                : undefined;
+            } catch (error) {
+              if (isAbortError(error)) throw error;
+              return undefined;
+            }
+          }),
+        );
+        for (const result of results) {
+          if (result) fetched.push(result);
+        }
+      }
+
       await discoveryMerge.current(() => {
         if (discoveryGeneration.current !== generation) return;
-        publishDiscovery(discovery, discovered);
+        const current = updateRunRef.current?.epoch.get(
+          cleanEntityID(discovery),
+        );
+        if (captured !== undefined && current !== captured) {
+          finishDiscovery(discovery, generation);
+          return;
+        }
+        applyStatements(fetched);
         finishDiscovery(discovery, generation);
       });
     } catch (thrown) {
@@ -1166,6 +1435,7 @@ export const GraphSessionProvider = ({
       return;
     if (queueRef.current.length === 0 && activeWorkersRef.current === 0) {
       pumpGraphRef.current = undefined;
+      if (updateRunRef.current) finishFederationUpdateRef.current();
       return;
     }
 
@@ -1406,6 +1676,88 @@ export const GraphSessionProvider = ({
     clearSelection,
     onClearViewport,
     clearViewport,
+    updating,
+    onUpdateFederation: () => {
+      if (updateRunRef.current || updateStarting.current) return;
+      if (queueRef.current.length > 0 || inFlightRef.current.size > 0) return;
+      const nodes = liveRef.current.graph.nodes;
+      if (nodes.length === 0) return;
+      updateStarting.current = true;
+      setUpdating(true);
+      const edges = liveRef.current.graph.edges.slice();
+      const ids = nodes.map((node) => node.id);
+      const generation = discoveryGeneration.current;
+      void (async () => {
+        try {
+          const baseline = new Map<string, EntityFingerprint>();
+          const chunk = 25;
+          for (let offset = 0; offset < ids.length; offset += chunk) {
+            const slice = ids.slice(offset, offset + chunk);
+            const infos = await Promise.all(
+              slice.map(async (id) => ({
+                id,
+                info: await entityStore.get(id),
+              })),
+            );
+            for (const item of infos) {
+              if (!item.info) continue;
+              baseline.set(cleanEntityID(item.id), fingerprintOf(item.info));
+            }
+          }
+          const statements = new Map<
+            string,
+            { jwt?: string; valid?: boolean }
+          >();
+          for (let offset = 0; offset < edges.length; offset += chunk) {
+            const slice = edges.slice(offset, offset + chunk);
+            const stored = await Promise.all(
+              slice.map(async (edge) => ({
+                id: edge.id,
+                statement: await entityStore.getStatement(edge.id),
+              })),
+            );
+            for (const item of stored) {
+              statements.set(item.id, {
+                jwt: item.statement?.jwt,
+                valid: item.statement?.valid,
+              });
+            }
+          }
+          if (
+            discoveryGeneration.current !== generation ||
+            queueRef.current.length > 0 ||
+            inFlightRef.current.size > 0
+          ) {
+            setUpdating(false);
+            return;
+          }
+          updateRunRef.current = {
+            epoch: new Map(),
+            baseline,
+            statements,
+            tally: emptyTally(),
+          };
+          const accepted = enqueueDiscovery(ids, { refresh: true });
+          if (
+            !accepted ||
+            (queueRef.current.length === 0 && inFlightRef.current.size === 0)
+          ) {
+            if (!accepted) {
+              updateRunRef.current = null;
+              setUpdating(false);
+            } else finishFederationUpdate();
+          }
+        } catch (error) {
+          updateRunRef.current = null;
+          setUpdating(false);
+          onModalErrorRef.current(undefined, [
+            loggedFromThrown("discovery", error),
+          ]);
+        } finally {
+          updateStarting.current = false;
+        }
+      })();
+    },
   };
 
   return (

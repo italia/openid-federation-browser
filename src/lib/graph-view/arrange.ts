@@ -323,20 +323,3 @@ export const layoutPoints = (
   if (kind === "star") return layoutStar(nodes, edges, gap);
   return layoutTree(nodes, edges, gap, kind === "tree-up");
 };
-
-/** Visible-node radius: a collapsed group is drawn larger than a single entity. */
-export const layoutView = (
-  nodes: { id: string; collapsedChildren?: number }[],
-  edges: LayoutEdge[],
-  kind: LayoutKind,
-  gap: number,
-): ArrangePoint[] =>
-  layoutPoints(
-    nodes.map((node) => ({
-      id: node.id,
-      r: node.collapsedChildren ? 14 : 8,
-    })),
-    edges,
-    kind,
-    gap,
-  );
