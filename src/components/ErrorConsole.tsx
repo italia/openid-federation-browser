@@ -187,9 +187,9 @@ export const ErrorConsole = () => {
         </div>
       </div>
 
-      <div className="row g-2 mb-3">
+      <div className={styles.summaryRow}>
         {cards.map((card) => (
-          <div className="col-6 col-lg-3" key={card.id}>
+          <div className={styles.summaryItem} key={card.id}>
             <div className={styles.summaryCard}>
               <p className={`${styles.meta} ${styles.summaryLabel}`}>
                 <FormattedMessage id={card.labelId} />

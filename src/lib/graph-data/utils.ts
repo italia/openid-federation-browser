@@ -223,10 +223,10 @@ export const subordinateClosure = (
       continue;
     }
     ordered.push(stored);
-    const kids = children.get(id);
-    if (!kids) continue;
-    for (let index = kids.length - 1; index >= 0; index -= 1) {
-      stack.push(kids[index]);
+    const pending = children.get(id)?.slice();
+    while (pending && pending.length > 0) {
+      const child = pending.pop();
+      if (child) stack.push(child);
     }
   }
   return ordered;

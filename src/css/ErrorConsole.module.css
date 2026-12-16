@@ -6,12 +6,26 @@
   padding-right: 1rem;
 }
 
+.summaryRow {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+  overflow-x: auto;
+}
+
+.summaryItem {
+  flex: 1 0 auto;
+  min-width: max-content;
+}
+
 .summaryCard {
   border: 1px solid #d9dadb;
   border-radius: 4px;
   background: #f8f9fa;
   height: 100%;
   padding: 0.65rem 0.85rem;
+  white-space: nowrap;
 }
 
 .summaryLabel {
