@@ -177,25 +177,50 @@ describe("fetchEdgeStatement", () => {
     vi.mocked(axios.get).mockReset();
   });
 
-  it("requests the parent fetch endpoint for the child", async () => {
+  const requestedUrls = async (endpoint: string, childId: string) => {
     const consoleError = vi
       .spyOn(console, "error")
       .mockImplementation(() => undefined);
     vi.mocked(axios.get).mockResolvedValue({ data: "not-a-jwt" });
     const parent = node("https://anchor.example", EntityType.Anchor);
     parent.info.ec.payload.metadata = {
-      federation_entity: {
-        federation_fetch_endpoint: "https://anchor.example/fetch",
-      },
+      federation_entity: { federation_fetch_endpoint: endpoint },
     } as GraphNode["info"]["ec"]["payload"]["metadata"];
 
-    await fetchEdgeStatement(parent.info, "https://leaf.example/");
+    await fetchEdgeStatement(parent.info, childId);
 
-    const urls = vi.mocked(axios.get).mock.calls.map((call) => String(call[0]));
-    expect(urls).toEqual([
-      "https://anchor.example/fetch?sub=https://leaf.example/",
-    ]);
     consoleError.mockRestore();
+    return vi.mocked(axios.get).mock.calls.map((call) => String(call[0]));
+  };
+
+  it("requests the parent fetch endpoint for the child", async () => {
+    expect(
+      await requestedUrls(
+        "https://anchor.example/fetch",
+        "https://leaf.example/",
+      ),
+    ).toEqual([
+      "https://anchor.example/fetch?sub=https%3A%2F%2Fleaf.example%2F",
+    ]);
+  });
+
+  it("sends the whole entity identifier as sub", async () => {
+    const childId = "https://leaf.example/sp?tenant=a&unit=b+c";
+    const [url] = await requestedUrls("https://anchor.example/fetch", childId);
+
+    expect([...new URL(url).searchParams]).toEqual([["sub", childId]]);
+  });
+
+  it("keeps the query string of the fetch endpoint", async () => {
+    const [url] = await requestedUrls(
+      "https://anchor.example/fetch?federation=test",
+      "https://leaf.example",
+    );
+
+    expect([...new URL(url).searchParams]).toEqual([
+      ["federation", "test"],
+      ["sub", "https://leaf.example"],
+    ]);
   });
 });
 
