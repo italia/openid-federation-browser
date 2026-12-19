@@ -77,14 +77,22 @@ const discoveryGet = (url: string, signal?: AbortSignal) =>
     }
   });
 
+/** The endpoint may already carry a query string (OpenID Federation 1.0 §5.1.1). */
+const subordinateStatementUrl = (fetchEndpoint: string, sub: string) => {
+  const separator = fetchEndpoint.includes("?") ? "&" : "?";
+  return `${fetchEndpoint}${separator}sub=${encodeURIComponent(sub)}`;
+};
+
 const getSubordinateStatement = async (
   fetchEndpoint: string,
   sub: string,
   ec: EntityConfiguration,
   signal?: AbortSignal,
 ): Promise<SubordianteStatement> => {
-  const completeFetchEndpoint = `${fetchEndpoint}?sub=${sub}`;
-  const response = await discoveryGet(completeFetchEndpoint, signal);
+  const response = await discoveryGet(
+    subordinateStatementUrl(fetchEndpoint, sub),
+    signal,
+  );
   const payload = jose.decodeJwt(response.data) as SubordinateStatementPayload;
   const header = jose.decodeProtectedHeader(response.data) as JWTHeader;
 
