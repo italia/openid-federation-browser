@@ -241,4 +241,35 @@ describe("verifyTrustMark", () => {
     await expect(verifyTrustMark(mark, [jwk], subject)).resolves.toBe(true);
     expect(mark.valid).toBe(true);
   });
+
+  it("accepts a trust mark without exp, which does not expire", async () => {
+    const issuer = "https://anchor.example";
+    const subject = "https://leaf.example";
+    const { publicKey, privateKey } = await generateKeyPair("ES256");
+    const jwk = jsonToPublicKey({
+      ...(await exportJWK(publicKey)),
+      kid: "tm-1",
+      alg: "ES256",
+    } as unknown as { [key: string]: string });
+    const payload = {
+      iss: issuer,
+      sub: subject,
+      iat: now(),
+      trust_mark_type: "https://tm.example",
+    };
+    const jwt = await new SignJWT(payload as unknown as JWTPayload)
+      .setProtectedHeader({ alg: "ES256", kid: "tm-1", typ: "trust-mark+jwt" })
+      .sign(privateKey);
+    const mark: TrustMark = {
+      id: "https://tm.example",
+      jwt,
+      header: { alg: "ES256", kid: "tm-1", typ: "trust-mark+jwt" },
+      payload,
+      valid: false,
+    };
+
+    await expect(verifyTrustMark(mark, [jwk], subject)).resolves.toBe(true);
+    expect(mark.valid).toBe(true);
+    expect(mark.invalidReason).toBeUndefined();
+  });
 });
