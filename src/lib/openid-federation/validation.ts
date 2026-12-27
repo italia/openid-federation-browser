@@ -69,11 +69,13 @@ const applySignatureResult = async (
   jwt: string,
   key: jose.JWK | undefined,
   exp: unknown,
+  expRequired: boolean = true,
 ) => {
   if (!key) return fail(target, "No key found");
 
   const signature = await verifySignature(jwt, key);
   if (signature === "invalid") return fail(target, "Invalid JWT");
+  if (exp === undefined && !expRequired) return true;
   if (typeof exp !== "number") return fail(target, "Missing exp");
   if (signature === "expired" || exp < Date.now() / 1000)
     return fail(target, "Expired");
@@ -156,7 +158,14 @@ export const verifyTrustMark = async (
   }
 
   const key = keys.find((candidate) => candidate.kid === tm.header.kid);
-  const signed = await applySignatureResult(tm, tm.jwt, key, tm.payload?.exp);
+  // A Trust Mark without exp does not expire (OpenID Federation 1.0, 7.1).
+  const signed = await applySignatureResult(
+    tm,
+    tm.jwt,
+    key,
+    tm.payload?.exp,
+    false,
+  );
   if (!signed) return false;
 
   return succeed(tm);
