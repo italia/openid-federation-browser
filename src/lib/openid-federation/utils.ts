@@ -42,7 +42,7 @@ export const hasFetchEndpoint = (payload: EntityConfigurationPayload) =>
 export const getAuthorityHints = (payload: EntityConfigurationPayload) =>
   payload.authority_hints;
 export const hasAuthorityHints = (payload: EntityConfigurationPayload) =>
-  getAuthorityHints(payload);
+  (getAuthorityHints(payload)?.length ?? 0) > 0;
 export const getEntityTypes = (payload: EntityConfigurationPayload) =>
   Object.keys(payload.metadata);
 
