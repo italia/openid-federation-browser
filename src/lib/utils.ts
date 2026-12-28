@@ -204,6 +204,8 @@ export const cropImage = (
   const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
 
   return new Promise((resolve) => {
+    // No screenshot (e.g. WebGL context lost): the session is still saved.
+    originalImage.addEventListener("error", () => resolve(""));
     originalImage.addEventListener("load", function () {
       const width = originalImage.width;
       const height = originalImage.height;

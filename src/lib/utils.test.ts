@@ -28,8 +28,9 @@ describe("session thumbnail", () => {
     class FakeImage extends EventTarget {
       width = 1000;
       height = 500;
-      set src(_value: string) {
-        queueMicrotask(() => this.dispatchEvent(new Event("load")));
+      set src(value: string) {
+        const type = value ? "load" : "error";
+        queueMicrotask(() => this.dispatchEvent(new Event(type)));
       }
     }
     vi.stubGlobal("Image", FakeImage);
@@ -46,5 +47,11 @@ describe("session thumbnail", () => {
     expect(drawImage.mock.calls[0].slice(1)).toEqual([
       200, 150, 600, 200, 0, 0, 600, 200,
     ]);
+  });
+
+  it("resolves without a thumbnail when there is no screenshot", async () => {
+    stubDom();
+
+    await expect(cropImage("", 60, 40)).resolves.toBe("");
   });
 });
