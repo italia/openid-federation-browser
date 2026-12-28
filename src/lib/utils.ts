@@ -204,29 +204,24 @@ export const cropImage = (
   const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
 
   return new Promise((resolve) => {
+    // No screenshot (e.g. WebGL context lost): the session is still saved.
+    originalImage.addEventListener("error", () => resolve(""));
     originalImage.addEventListener("load", function () {
       const width = originalImage.width;
       const height = originalImage.height;
 
-      const size = {
-        left: (width - (width * percentageX) / 100) / 2,
-        top: (height - (height * percentageY) / 100) / 2,
-        right: (width + (width * percentageX) / 100) / 2,
-        bottom: (height + (height * percentageY) / 100) / 2,
-      };
-
-      const newWidth = width - (width * percentageX) / 100;
-      const newHeight = height - (height * percentageY) / 100;
+      const newWidth = (width * percentageX) / 100;
+      const newHeight = (height * percentageY) / 100;
 
       canvas.width = newWidth;
       canvas.height = newHeight;
 
       ctx.drawImage(
         originalImage,
-        size.left,
-        size.top,
-        size.right,
-        size.bottom,
+        (width - newWidth) / 2,
+        (height - newHeight) / 2,
+        newWidth,
+        newHeight,
         0,
         0,
         newWidth,
