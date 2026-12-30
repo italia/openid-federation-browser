@@ -20,6 +20,7 @@ const ALLOWED_IDENTICAL_KEYS = new Set([
   "error_console_source_discovery",
   "trust_mark_id_placeholder",
   "subordinate_placeholder",
+  "modal_ok",
   "logo",
 ]);
 

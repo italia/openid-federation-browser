@@ -74,7 +74,7 @@ const GraphViewBody = () => {
         headerID="error_modal_title"
         details={session.errorDetails}
         description={session.errorModalText.message}
-        dismissActionID="modal_cancel"
+        dismissActionID="modal_ok"
         suppressLabelID="error_dialog_suppress"
         suppressed={dialogSuppressed}
         onSuppressChange={setDialogSuppressed}
