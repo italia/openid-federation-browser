@@ -565,8 +565,13 @@ const importStaticView = async (
   };
 };
 
+// Aborting stops the requests still open and keeps the entities already loaded.
 export const importView = async (
   view: string,
+  options: {
+    signal?: AbortSignal;
+    onProgress?: (done: number, total: number) => void;
+  } = {},
 ): Promise<{ graph: Graph; errors: [string, Error][] }> => {
   let parsed: unknown;
 
@@ -612,14 +617,21 @@ export const importView = async (
 
   const errorNodes: [string, Error][] = [];
   const newNodes: GraphNode[] = [];
+  const { signal, onProgress } = options;
+  let done = 0;
+  onProgress?.(done, entityIds.length);
 
   await Promise.all(
     entityIds.map(async (entity) => {
       try {
-        newNodes.push((await discoverNode(entity)).nodes[0]);
+        const discovered = await discoverNode(entity, undefined, signal);
+        newNodes.push(discovered.nodes[0]);
       } catch (e) {
-        errorNodes.push([entity, e as Error]);
+        if (!signal?.aborted) errorNodes.push([entity, e as Error]);
       }
+      if (signal?.aborted) return;
+      done += 1;
+      onProgress?.(done, entityIds.length);
     }),
   );
 
@@ -646,6 +658,7 @@ export const importView = async (
               federationFetchEndpoint,
               edge.target,
               parent.info.ec,
+              signal,
             );
 
             currentNode.info.ec.subordinates[parent.info.ec.entity] =

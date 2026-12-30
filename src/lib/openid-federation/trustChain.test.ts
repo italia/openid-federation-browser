@@ -670,4 +670,73 @@ describe("discoverNodes", () => {
       isAbortError(error),
     );
   });
+
+  it("reports the progress of an import entity by entity", async () => {
+    const ready = "https://ready.example";
+    const broken = "https://broken.example";
+    const jwt = await signedConfiguration(ready);
+    vi.mocked(axios.get).mockImplementation((url) =>
+      String(url).startsWith(`${ready}/`)
+        ? Promise.resolve({ data: jwt })
+        : Promise.reject(new Error("unreachable")),
+    );
+    const progress: [number, number][] = [];
+
+    const imported = await importView(
+      JSON.stringify({ nodes: [ready, broken], edges: [] }),
+      { onProgress: (done, total) => progress.push([done, total]) },
+    );
+
+    expect(progress).toEqual([
+      [0, 2],
+      [1, 2],
+      [2, 2],
+    ]);
+    expect(imported.graph.nodes.map((node) => node.id)).toEqual([ready]);
+    expect(imported.errors.map(([entity]) => entity)).toEqual([broken]);
+  });
+
+  it("keeps the entities already loaded when an import is stopped", async () => {
+    const ready = "https://ready.example";
+    const jwt = await signedConfiguration(ready);
+    const controller = new AbortController();
+    vi.mocked(axios.get).mockImplementation((url, config) => {
+      if (String(url).startsWith(`${ready}/`)) {
+        return Promise.resolve({ data: jwt });
+      }
+      const signal = (config as { signal?: AbortSignal } | undefined)?.signal;
+      return new Promise((_resolve, reject) => {
+        signal?.addEventListener(
+          "abort",
+          () => {
+            reject(
+              Object.assign(new Error("canceled"), {
+                name: "CanceledError",
+                code: "ERR_CANCELED",
+              }),
+            );
+          },
+          { once: true },
+        );
+      });
+    });
+    const progress: number[] = [];
+
+    const pending = importView(
+      JSON.stringify({ nodes: ["https://hung.example", ready], edges: [] }),
+      {
+        signal: controller.signal,
+        onProgress: (done) => progress.push(done),
+      },
+    );
+    await vi.waitFor(() => {
+      expect(progress).toEqual([0, 1]);
+    });
+    controller.abort();
+
+    const imported = await pending;
+    expect(progress).toEqual([0, 1]);
+    expect(imported.graph.nodes.map((node) => node.id)).toEqual([ready]);
+    expect(imported.errors).toEqual([]);
+  });
 });

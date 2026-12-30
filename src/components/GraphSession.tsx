@@ -1291,6 +1291,9 @@ export const GraphSessionProvider = ({
     let cancelled = false;
     const refit = readyRef.current;
     readyRef.current = false;
+    // Entities still being discovered belong to the graph being replaced.
+    if (reloadId > 0) resetDiscovery();
+    const signal = discoveryAbort.current.signal;
 
     runExclusive(async () => {
       let graph: Graph = { nodes: [], edges: [] };
@@ -1322,7 +1325,16 @@ export const GraphSessionProvider = ({
                 : storedView;
               if (cancelled) return;
               if (!dump) throw new Error("Missing import");
-              const imported = await importView(dump);
+              const imported = await importView(dump, {
+                signal,
+                onProgress: (done, total) =>
+                  setDiscoveryRun({
+                    done,
+                    total,
+                    stop: () => stopDiscoveryRef.current(),
+                  }),
+              });
+              if (!signal.aborted) publishProgress();
               if (cancelled) return;
               if (imported.errors.length > 0) {
                 record(
