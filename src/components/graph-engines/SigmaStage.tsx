@@ -439,6 +439,9 @@ export const SigmaStage = forwardRef<
     const graph = new Graph();
     const renderer = new Sigma(graph, element, {
       settings: {
+        // Sizes here are pixels. The default reads them as graph units, so
+        // nodes placed close together would cover the whole canvas.
+        itemSizesReference: "screen",
         labelRenderedSizeThreshold: 10,
         hideEdgesOnMove: true,
         hideLabelsOnMove: true,
