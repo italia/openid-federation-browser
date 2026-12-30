@@ -91,6 +91,7 @@
   "warning_modal_message": "You are adding more nodes to the network. This could slow down the loading of information. Continue?",
   "modal_confirm": "Continue",
   "modal_cancel": "Cancel",
+  "modal_ok": "OK",
   "header": "Header",
   "payload": "Payload",
   "static_dynamic_title": "View type",
